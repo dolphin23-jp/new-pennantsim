@@ -1,4 +1,11 @@
 import {
+  ChartNoAxesCombined,
+  Ticket,
+  Handshake,
+  GraduationCap,
+  HeartPulse,
+  TrendingUp,
+  ListChecks,
   LayoutDashboard,
   CalendarDays,
   Building2,
@@ -35,6 +42,13 @@ import {
   LockKeyhole,
 } from 'lucide';
 const icons = {
+  ChartNoAxesCombined,
+  Ticket,
+  Handshake,
+  GraduationCap,
+  HeartPulse,
+  TrendingUp,
+  ListChecks,
   LayoutDashboard,
   CalendarDays,
   Building2,
@@ -109,8 +123,10 @@ export function portrait(blue: boolean, pitcher: boolean, num: number, team = 0)
     : (100 / 3) *
       (blue
         ? pitcher
-          ? Number(num === 21)
-          : Math.max(0, [6, 9, 25, 5].indexOf(num))
+          ? Number(num === 21 || (num >= 60 && num % 2 === 0))
+          : [6, 9, 25, 5].includes(num)
+            ? [6, 9, 25, 5].indexOf(num)
+            : num % 4
         : (num % 2) + 2);
   return (
     '<div class="face ' +

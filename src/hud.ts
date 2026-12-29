@@ -12,7 +12,8 @@ export const pitches = [
   'チェンジアップ',
 ] as const;
 
-export type Screen = 'home' | 'front' | 'roster' | 'calendar' | 'records' | 'bench' | 'play';
+export type Screen =
+  'home' | 'front' | 'roster' | 'calendar' | 'records' | 'bench' | 'play' | 'market';
 export function header(music: boolean, screen: Screen) {
   const nav = (id: Screen, title: string, key: Parameters<typeof icon>[0]) =>
     btn(id, icon(key, 19) + title, screen === id ? 'active' : '');
@@ -24,7 +25,9 @@ export function header(music: boolean, screen: Screen) {
         btn('log', icon('ListOrdered', 18) + '試合記録')
       : nav('home', 'ペナント', 'LayoutDashboard') +
         nav('front', '球団経営', 'Building2') +
-        nav('roster', '選手・編成', 'Users') +
+        (screen === 'market'
+          ? nav('market', 'オフシーズン', 'Handshake')
+          : nav('roster', '選手・編成', 'Users')) +
         nav('calendar', '日程・結果', 'CalendarDays') +
         nav('records', '成績', 'Trophy');
   select('#tools').innerHTML = [
@@ -112,7 +115,7 @@ export function grade(value: number) {
   return '<b class="grade g' + rank + '">' + rank + '</b>';
 }
 export function deck(s: Season, power: boolean, kind: string) {
-  const { batter, pitcher, batting, order, pitchCount } = current(s);
+  const { batter, pitcher, batting, order, pitchCount, relieving } = current(s);
   const offense = s.game.top ? current(s).away : current(s).home;
   const defense = s.game.top ? current(s).home : current(s).away;
   const b = s.buffs;
@@ -136,7 +139,7 @@ export function deck(s: Season, power: boolean, kind: string) {
     const team = isBatter ? offense : defense;
     return `<section class="player ${isBatter ? 'hitter' : 'thrower'}" style="--club:${team.color}">
    ${portrait(team.id === 0, !isBatter, p.number, team.id)}
-   <div class="playerInfo"><div class="tag"><span>${isBatter ? '打者' : '投手'}</span>${isBatter ? order + '番　' + batter.position : s.game.relief && !batting ? '救援' : '先発'}<em>#${p.number}</em></div>
+   <div class="playerInfo"><div class="tag"><span>${isBatter ? '打者' : '投手'}</span>${isBatter ? order + '番　' + batter.position : relieving ? '救援' : '先発'}<em>#${p.number}</em></div>
    <div class="name">${p.name}</div>
    <div class="stats">${isBatter ? batterStats : pitcherStats}</div></div></section>`;
   };

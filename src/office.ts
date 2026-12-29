@@ -1,6 +1,8 @@
+import { openMarket, applyMarket, finances, type Market } from './market';
+import { snapshot, honors, batterAverage, pitcherEra } from './ledger';
 // All financial figures are in 万円. The owner ledger is separate from
 // the match RNG, so opening a management screen cannot reroll a game.
-import { started, type Season, type Team, type Player } from './engine';
+import { started, type Season, type Team } from './engine';
 import { advance, recordGame, nextYear, yearResults, type GameReport, finished } from './pennant';
 
 export const projects = {
@@ -15,10 +17,59 @@ export type YearBook = {
   standings: ReturnType<typeof yearResults>;
   funds: number;
   spectators: number;
+  roster?: ReturnType<typeof snapshot>;
+  awards?: string[];
+  moves?: Market['moves'];
+  winter?: ReturnType<typeof finances>;
   star: string;
   ace: string;
 };
+export const tickets = [
+  { name: 'ファン感謝', price: 155 },
+  { name: '標準', price: 180 },
+  { name: 'プレミアム', price: 235 },
+];
+export const sponsors = [
+  { name: '地元商店街', unit: '人', goal: 1600000, amount: 4800, desc: '主催試合の観客動員' },
+  { name: 'スポーツ用品会社', unit: '本', goal: 140, amount: 6500, desc: 'チーム本塁打' },
+  { name: '横浜の放送局', unit: '勝', goal: 76, amount: 8500, desc: 'レギュラーシーズン勝利数' },
+];
+export function progress(o: Office, t: Team, i: number) {
+  return [
+    o.spectators,
+    [...t.batters, ...(t.reserves ?? [])].reduce((n, p) => n + p.hr, 0),
+    t.wins,
+  ][i];
+}
+export function chooseSponsor(o: Office, s: Season, i: number) {
+  if (
+    o.partner !== undefined ||
+    started(s) ||
+    s.day >= 10 ||
+    s.schedule.length !== 140 ||
+    !sponsors[i]
+  )
+    return false;
+  o.partner = i;
+  return true;
+}
+export function setPrice(o: Office, s: Season, i: number) {
+  if (started(s) || s.game.over || !tickets[i]) return false;
+  o.ticket = i;
+  return true;
+}
+export function estimate(o: Office, t: Team, weekend: boolean, price = o.ticket ?? 1) {
+  const rate = (t.wins + 2) / (t.wins + t.losses + 4);
+  const base = 16800 + Math.round(8500 * rate) + (weekend ? 4400 : 0);
+  const demand = [1.2, 1, 0.66 + 0.16 * rate + (weekend ? 0.08 : 0)][price];
+  const spectators = Math.min(30000, Math.round(base * demand)) + o.levels.seats * 3000;
+  return { spectators, income: 65 + Math.round((spectators * tickets[price].price) / 10000) };
+}
 export interface Office {
+  plan?: Market;
+  partner?: number;
+  ticket?: number;
+  reward?: number;
   year: number;
   funds: number;
   levels: Record<Project, number>;
@@ -69,16 +120,13 @@ export function grant(rank: number) {
 export function account(o: Office, s: Season, report: GameReport) {
   if (o.accounted > report.day) return;
   const t = s.teams[0];
-  const homeCrowd =
+  const { spectators: homeCrowd, income } =
     report.home === 0
-      ? 16800 +
-        Math.round((8500 * (t.wins + 2)) / (t.wins + t.losses + 4)) +
-        (/\([土日]\)$/.test(report.date) ? 4400 : 0) +
-        o.levels.seats * 3000
-      : 0;
+      ? estimate(o, t, /\([土日]\)$/.test(report.date))
+      : { spectators: 0, income: 65 };
   o.spectators += homeCrowd;
   // A guaranteed distribution from the league plus a share of gate receipts.
-  const income = 65 + Math.round(homeCrowd * 0.018);
+
   report.gate = { income, spectators: homeCrowd };
   o.income += income;
   o.funds += income;
@@ -87,6 +135,11 @@ export function account(o: Office, s: Season, report: GameReport) {
   if (finished(s)) {
     o.bonus = grant(report.rank);
     o.funds += o.bonus;
+    if (o.partner !== undefined) {
+      const target = sponsors[o.partner];
+      o.reward = progress(o, t, o.partner) >= target.goal ? target.amount : 0;
+      o.funds += o.reward;
+    }
   }
 }
 export function completeGame(o: Office, s: Season) {
@@ -99,15 +152,13 @@ export function skip(o: Office, s: Season, count: number) {
   completeGame(o, s);
   return advance(s, count, (season, report) => account(o, season, report));
 }
-export function average(p: Player) {
-  return p.ab ? (p.hits / p.ab).toFixed(3).replace(/^0/, '') : '—';
-}
-export function era(p: Player) {
-  return p.outs ? ((p.er * 27) / p.outs).toFixed(2) : '—';
-}
+export const average = batterAverage,
+  era = pitcherEra;
 export function leaders(t: Team) {
   return {
-    star: t.batters.slice().sort((a, b) => b.rbi - a.rbi || b.hr - a.hr || b.hits - a.hits)[0],
+    star: [...t.batters, ...(t.reserves ?? [])].sort(
+      (a, b) => b.rbi - a.rbi || b.hr - a.hr || b.hits - a.hits,
+    )[0],
     ace: t.pitchers.slice().sort((a, b) => b.k - a.k || b.outs - a.outs)[0],
   };
 }
@@ -115,18 +166,29 @@ export function offseason(o: Office, s: Season) {
   if (!finished(s)) return s;
   completeGame(o, s);
   const { star, ace } = leaders(s.teams[0]);
+  const plan = o.plan ?? openMarket(s, o.year, o.funds);
+  const fresh = nextYear(s, o.year + 1);
+  const cost = applyMarket(plan, fresh);
+  const funds = o.funds - cost;
   const book: YearBook = {
+    roster: s.teams[0].reserves ? snapshot(s.teams[0]) : [],
+    awards: honors(s),
+    winter: finances(plan),
+    moves: plan.moves,
     year: o.year,
     standings: yearResults(s),
-    funds: o.funds,
+    funds,
     spectators: o.spectators,
     star: star.name + '　' + average(star) + '　' + star.hr + '本　' + star.rbi + '打点',
     ace: ace.name + '　防御率 ' + era(ace) + '　' + ace.k + '奪三振',
   };
-  const fresh = nextYear(s, o.year + 1);
+
   const prev = o.levels.seats;
   const books = [book, ...o.books];
-  const funds = o.funds;
+  delete o.plan;
+  delete o.partner;
+  delete o.reward;
+  delete o.ticket;
   Object.assign(o, openOffice(o.year + 1), { books, funds });
   o.levels.seats = prev;
   return fresh;

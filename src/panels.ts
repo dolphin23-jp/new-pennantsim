@@ -72,7 +72,7 @@ export function lines(s: Season) {
 
 export function story(save: Save, id?: number) {
   const { season: s, history } = save;
-  const scenes = episodes(s, history);
+  const scenes = episodes(s, history, save.office.year);
   const available = scenes.filter((scene) => scene.day <= s.day).length;
   const latest = Math.min(available - 1, history.length);
   const index = id ?? latest;
@@ -89,7 +89,7 @@ export function story(save: Save, id?: number) {
     : scene.choices.map(([text], i) => row('pick-' + index + '-' + i, text)).join('');
   page(
     '球団だより',
-    `<div class="chapter">${portrait(scene.jersey !== 18, scene.jersey !== 7, scene.jersey)}
+    `<div class="chapter">${portrait(scene.team === 0, scene.pitcher, scene.jersey, scene.team)}
     <div><small>${save.office.year}年　第${index + 1}号</small><h3>${scene.title}</h3>${scene.actor}</div></div>
     <p class="dialogue">${scene.body}</p>
     ${response}
@@ -105,11 +105,13 @@ export function result(save: Save) {
   const margin = (g.runs[0] - g.runs[1]) * (away.id === 0 ? 1 : -1);
   const rank = standings(s).findIndex((t) => t.id === 0) + 1;
   const last = s.day === s.schedule.length - 1;
+  const decision = s.schedule[s.day][0].pitching;
   const t = s.teams[0];
   page(
     '第' + (s.day + 1) + '戦　試合終了',
     `<div class="final"><h3>${margin > 0 ? '勝利！' : margin === 0 ? '引き分け' : '敗戦'}</h3>${away.city}　${g.runs[0]} − ${g.runs[1]}　${home.city}</div>
  ${lines(s)}
+ ${decision?.win ? '<p class="pitchingNotes">勝　' + decision.win + '　敗　' + decision.loss + (decision.save ? '　S　' + decision.save : '') + '</p>' : ''}
  <h4>${last ? '最終結果' : '現在の成績'}　${rank === 1 && last ? 'リーグ優勝！' : rank + '位'}　${t.wins}勝 ${t.losses}敗 ${t.draws}分</h4>
  <h4>他球場の結果</h4>
  ${s.schedule[s.day]
@@ -207,6 +209,9 @@ export function panel(name: string, save: Save, kind: string) {
  <p>「1試合進める」で試合を球団に任せます。隣の下向き矢印からまとめて進められます。「日程・結果」と「成績」で戦いぶりを振り返りましょう。</p>
  <h4>球団経営と編成</h4>
  <p>試合前に「選手・編成」で打順と先発を決め、「球団経営」で試合収入を選手の強化やスタンド増設に使えます。全日程を終えたらシーズン総括を確認して翌年へ。残った資金と増設した座席は翌年に引き継ぎます。</p>
+ <h4>起用と育成</h4><p>「選手・編成」で野手を入れ替え、先発と救援の役割や自動継投の方針を決めます。連戦で疲れた選手や故障した選手には控えが入ります。「育成」や選手名から、重点的に鍛える能力を指定できます。</p>
+ <h4>チケットとスポンサー</h4><p>第10戦の開始前までに「球団経営」で1社と契約できます。目標を達成するとシーズンの最後に報酬が入ります。主催試合のチケット方針は試合前に変更できます。</p>
+ <h4>オフシーズン</h4><p>成長や引退を確認してから、下位球団から順に2巡の新人ドラフトを行います。さらにFAを1人獲得できます。登録枠は22人。契約する場合は代わりに退団する選手を選びます。資金不足で既存選手と契約を更新できない場合は育成選手が昇格します。</p>
  <h4>監督采配</h4>
  <p>打席ごとに指示を出せます。攻撃では送りバントや盗塁、守備では三振狙いや投手交代など、状況に合った作戦を選びましょう。「おまかせ」ならその打席を選手に任せます。</p>
  <h4>プレイ</h4>

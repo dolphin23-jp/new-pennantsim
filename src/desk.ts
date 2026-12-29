@@ -1,4 +1,10 @@
-import { icon, portrait, type Icon } from './art';
+import { Personnel } from './personnel';
+import { Winter, movementRows } from './winter';
+import { stats, headlines, operations, objective } from './reports';
+import { sponsors, chooseSponsor, setPrice, tickets } from './office';
+import { honors } from './ledger';
+import { money, format, title, button, mark } from './widgets';
+import { icon, portrait } from './art';
 import {
   current,
   started,
@@ -25,12 +31,8 @@ import {
   type Office,
 } from './office';
 import './desk.css';
+import './club.css';
 
-const format = (n: number) => n.toLocaleString('ja-JP');
-export const money = (n: number) =>
-  (n >= 10000 ? Math.floor(n / 10000) + '億' : '') +
-  (n % 10000 || !n ? format(n % 10000) + '万' : '') +
-  '円';
 const pct = (t: Team) =>
   t.wins + t.losses ? winningPercentage(t).toFixed(3).replace(/^0/, '') : '—';
 const record = (t: Team) => t.wins + '勝 ' + t.losses + '敗 ' + t.draws + '分';
@@ -41,10 +43,6 @@ const resultLabel = (f: Fixture) => {
   return diff > 0 ? '勝' : diff < 0 ? '敗' : '分';
 };
 const opponent = (s: Season, f: Fixture) => s.teams[f.away || f.home];
-const title = (key: Icon, label: string, action = '', link = '') =>
-  `<div class="strip"><h2>${icon(key, 20)}${label}</h2>${action ? button(action, link + icon('ChevronRight', 15), 'more') : ''}</div>`;
-const button = (action: string, label: string, cls = '', disabled = false) =>
-  `<button class="${cls}" data-action="${action}" ${disabled ? 'disabled' : ''}>${label}</button>`;
 const score = (s: Season, f: Fixture) =>
   s.teams[f.away].city + '　' + (f.runs?.join(' − ') ?? ' VS ') + '　' + s.teams[f.home].city;
 const dates = (s: Season) => [...new Set(s.schedule.map(([f]) => monthOf(f)))];
@@ -69,7 +67,6 @@ const heroLogo = (t: Team) => {
  <g transform="skewX(-10)" stroke="#071a3b" stroke-width="4" style="paint-order:stroke"><text x="55" y="54" fill="white" font-size="57" text-anchor="middle" font-family="Barlow Condensed" font-weight="800">${t.logo}</text></g>
  <path d="M50 57l1.5 3.2 3.5.1-2.7 2.1.9 3.4-3.2-2-3.2 2 .9-3.4-2.7-2.1 3.5-.1Z" fill="#ffd54c" stroke="none"/></g></svg>`;
 };
-const mark = (t: Team) => `<i class="mark" style="--c:${t.color}">${t.logo}</i>`;
 const resultTag = (result: string) => `<i class="outcome" data-result="${result}">${result}</i>`;
 function intro(s: Season, o: Office) {
   const team = s.teams[0];
@@ -108,7 +105,7 @@ function matchup(s: Season) {
   ${
     done
       ? button('year-review', icon('Trophy') + 'シーズン総括', 'go') +
-        button('continue-year', '翌年へ進む' + icon('ChevronRight', 17), 'go yellow')
+        button('market', 'オフシーズン' + icon('ChevronRight', 17), 'go yellow')
       : '<div class="fast">' +
         button(
           'skip-1',
@@ -210,8 +207,9 @@ function finances(s: Season, o: Office) {
   const disable = started(s) || s.game.over;
   return `<section class="paper finance">${title('Wallet', '今季の収支')}
   <div class="sums">${['運営収入', '強化費', '順位報奨金', '観客動員'].map((label, i) => '<div><small>' + label + '</small><b>' + [money(o.income), money(o.expenses), money(o.bonus), format(o.spectators) + '人'][i] + '</b></div>').join('')}</div>
-  <p>試合ごとに分配金65万円、主催試合ではさらに観客1人あたり180円が球団資金に加わります。シーズン終了時には順位に応じて3,500万円〜1億8,000万円を受け取れます。</p>
+  <p>試合ごとに分配金65万円、主催試合ではさらに観客1人あたり${tickets[o.ticket ?? 1].price}円が球団資金に加わります。シーズン終了時には順位に応じて3,500万円〜1億8,000万円を受け取れます。</p>
  </section>
+ ${operations(s, o)}
  <section class="paper">${title('Building2', '球団への投資')}
  <p>${disable ? (s.game.over ? '翌年に進むと投資できます。' : '試合中です。次の試合前に投資できます。') : 'コーチとトレーニングの契約は今季限り。スタンドと残った資金は翌年も引き継ぎます。'}</p>
  <div class="upgrades">${(Object.keys(projects) as Project[])
@@ -278,31 +276,11 @@ function calendar(s: Season, o: Office, month: number) {
  }).join('')}</div>
  <p>日付を選ぶと、試合結果の確認や指定日までの自動進行ができます。スコアはビジター、ホームの順です。</p></section>`;
 }
-function records(s: Season, o: Office) {
-  const category = (pitching: boolean) => {
-    const order = s.teams.flatMap((t) =>
-      (pitching ? t.pitchers : t.batters).map((p) => ({ t, p })),
-    );
-    order.sort(({ p: a }, { p: b }) =>
-      pitching ? b.k - a.k || b.outs - a.outs : b.hr - a.hr || b.rbi - a.rbi || b.hits - a.hits,
-    );
-    return `<section class="paper lineup">${title(pitching ? 'CircleDot' : 'Users', pitching ? '奪三振ランキング' : '本塁打ランキング')}
- <div class="scrollTable"><table><thead><tr><th>順位</th><th>選手</th>${pitching ? '<th>奪三振</th><th>投球回</th><th>防御率</th>' : '<th>本塁打</th><th>打点</th><th>打率</th>'}</tr></thead>
- <tbody>${order
-   .slice(0, 8)
-   .map(
-     ({ t, p }, i) =>
-       `<tr class="${t.id === 0 ? 'ourClub' : ''}"><td>${(pitching ? p.k : p.hr) ? i + 1 : '—'}</td><td>${mark(t)} ${p.name}</td><td>${pitching ? p.k : p.hr}</td><td>${pitching ? Math.floor(p.outs / 3) + '.' + (p.outs % 3) : p.rbi}</td><td>${pitching ? era(p) : average(p)}</td></tr>`,
-   )
-   .join('')}</tbody>
- </table></div></section>`;
-  };
+function records(s: Season, o: Office, index: number) {
   return (
     ranks(s, true) +
-    '<div class="twocol">' +
-    category(false) +
-    category(true) +
-    '</div><section class="paper">' +
+    stats(s, index) +
+    '<section class="paper">' +
     title('Flag', '歴代シーズン') +
     (o.books.length
       ? o.books
@@ -326,7 +304,7 @@ function records(s: Season, o: Office) {
             );
           })
           .join('')
-      : '<p>翌年へ進むと、ここに今季の順位と主力選手の記録が残ります。</p>') +
+      : '<p>翌年へ進むと、ここに今季の順位と選手成績が残ります。</p>') +
     '</section>'
   );
 }
@@ -361,7 +339,11 @@ function bench(s: Season) {
  <small>${
    g.bases
      .map((n, i) =>
-       n ? '一二三'[i] + '塁　' + offense.batters.find((x) => x.number === n)!.name : '',
+       n
+         ? '一二三'[i] +
+           '塁　' +
+           [...offense.batters, ...(offense.reserves ?? [])].find((x) => x.number === n)?.name
+         : '',
      )
      .filter(Boolean)
      .join('　 /　 ') || '走者なし'
@@ -374,7 +356,11 @@ function bench(s: Season) {
    .map((t) =>
      button(
        'tactic-' + t.id,
-       '<b>' + t.label + '</b><small>' + (t.disabled ?? t.detail) + '</small>',
+       '<b>' +
+         t.label +
+         '</b><small>' +
+         (t.disabled ?? (t.id === 'relief' && s.teams[0].reserves ? '救援投手を選択' : t.detail)) +
+         '</small>',
        '',
        !!t.disabled,
      ),
@@ -397,9 +383,13 @@ function finishSummary(s: Season, o: Office) {
   const rank = standings(s).findIndex((t) => t.id === 0) + 1;
   const { star, ace } = leaders(s.teams[0]);
   return `<div class="final"><h3>${rank === 1 ? 'リーグ優勝！' : 'リーグ第' + rank + '位'}</h3>${record(s.teams[0])}</div>
- <p>チーム最多打点　${star.name}　${star.rbi}打点<br>チーム最多奪三振　${ace.name}　${ace.k}奪三振<br>順位報奨金　${money(o.bonus)}<br>繰越資金　${money(o.funds)}</p>
- <p>翌年は打順、選手の成長の一部、球団資金、増設したスタンドを引き継ぎます。今季の順位と主力選手の成績は「成績」に残ります。コーチとトレーニングの契約は今季で終了します。</p>
- ${button('continue-year', o.year + 1 + '年へ進む' + icon('ChevronRight'), 'primary full')}`;
+ <p>チーム最多打点　${star.name}　${star.rbi}打点<br>チーム最多奪三振　${ace.name}　${ace.k}奪三振<br>順位報奨金　${money(o.bonus)}<br>スポンサー報酬　${money(o.reward ?? 0)}<br>契約更改前の資金　${money(o.funds)}</p>
+ <p>次はドラフトとFA交渉です。来季の年俸のうち3億円を超えた分と、新しい選手の契約金を支払います。更新費用が足りない場合は契約満了の選手が出ます。</p>
+ ${button('market', 'オフシーズンへ' + icon('ChevronRight'), 'primary full')}
+ ${button('reviewWinter', '編成を任せて来季へ' + icon('ChevronRight'), 'row')}
+ <h4>個人タイトル</h4>${honors(s)
+   .map((line) => '<div class="log">' + line + '</div>')
+   .join('')}`;
 }
 function showDate(s: Season, day: number) {
   const f = s.schedule[day][0],
@@ -431,7 +421,19 @@ function showDate(s: Season, day: number) {
       topic +
         sheet +
         (report ? '<p>試合後の順位　' + report.rank + '位</p>' : '') +
+        (f.pitching?.win
+          ? '<p>勝利　' +
+            f.pitching.win +
+            '　／　敗戦　' +
+            f.pitching.loss +
+            (f.pitching.save ? '<br>セーブ　' + f.pitching.save : '') +
+            (f.pitching.holds.length ? '<br>ホールド　' + f.pitching.holds.join('、') : '') +
+            '</p>'
+          : '') +
         earnings +
+        (report?.notices?.length
+          ? '<h4>選手の動き</h4><p>' + report.notices.join('<br>') + '</p>'
+          : '') +
         '<h4>他球場の結果</h4>' +
         s.schedule[day]
           .slice(1)
@@ -478,26 +480,36 @@ function recap(s: Season, start: number, end: number) {
 
 // UI-only state never changes a saved pitch, lineup or standing.
 export class Desk {
+  personnel = new Personnel();
+  winter = new Winter();
+  category = 1;
   month = 0;
   offset = 0;
   selected = -1;
   from = -1;
   reset() {
     this.month = this.offset = 0;
+    this.personnel = new Personnel();
+    this.winter = new Winter();
     this.from = this.selected = -1;
   }
   draw(save: Save, screen: Screen) {
     const { season: s, office: o } = save;
     let body: string;
     switch (screen) {
+      case 'market':
+        body = this.winter.draw(o.plan!, s);
+        break;
       case 'front':
         body = finances(s, o);
         break;
       case 'roster':
-        body = roster(s, this.selected);
+        body = s.teams[0].reserves
+          ? this.personnel.draw(s, this.selected)
+          : roster(s, this.selected);
         break;
       case 'records':
-        body = records(s, o);
+        body = records(s, o, this.category);
         break;
       case 'calendar':
         body =
@@ -514,6 +526,7 @@ export class Desk {
           ranks(s) +
           '</div>' +
           latest(s, this.from) +
+          headlines(s, o) +
           fixtures(s, this.offset) +
           notes(save);
         break;
@@ -528,7 +541,28 @@ export class Desk {
     const [cmd, a, b] = name.split('-');
     const key = a as Project;
     const n = Number(a);
+    if (cmd === 'unit') this.selected = -1;
+    if (this.personnel.handle(cmd, a, b, save) || this.winter.handle(cmd, a, b, s, o)) return true;
     switch (cmd) {
+      case 'pricing':
+        setPrice(o, s, n);
+        return true;
+      case 'partner':
+        page(
+          sponsors[n].name,
+          '<p>今季はこの1社と契約します。契約後は変更できません。目標未達の場合は報酬がありません。</p><div class="sponsorDetail">' +
+            objective(o, s.teams[0], n) +
+            '</div>' +
+            button('accept-' + n, '契約する', 'primary full'),
+        );
+        return true;
+      case 'accept':
+        chooseSponsor(o, s, n);
+        modal.close();
+        return true;
+      case 'board':
+        this.category = n;
+        return true;
       case 'date':
         showDate(s, n);
         return true;
@@ -629,7 +663,43 @@ export class Desk {
             format(book.spectators) +
             '人<br>繰越資金　' +
             money(book.funds) +
-            '</p>',
+            '</p>' +
+            (book.winter
+              ? '<h4>オフシーズン</h4><p>来季の年俸　' +
+                money(book.winter.payroll) +
+                '<br>契約金　' +
+                money(book.winter.bonus) +
+                '<br>球団の支払い　' +
+                money(book.winter.cost) +
+                '</p>'
+              : '') +
+            (book.moves
+              ? movementRows(
+                  s.teams,
+                  book.moves.filter((x) => !x.team),
+                )
+              : '') +
+            (book.awards
+              ? '<h4>個人タイトル</h4>' +
+                book.awards.map((line) => '<div class="log">' + line + '</div>').join('')
+              : '') +
+            (book.roster?.length
+              ? '<h4>横浜の選手成績</h4>' +
+                book.roster
+                  .map(
+                    (p) =>
+                      '<div class="log">' +
+                      p.name +
+                      '　' +
+                      p.age +
+                      '歳　' +
+                      money(p.salary) +
+                      '<br>' +
+                      p.line +
+                      '</div>',
+                  )
+                  .join('')
+              : ''),
         );
         return true;
       }

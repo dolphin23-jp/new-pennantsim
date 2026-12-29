@@ -1,3 +1,6 @@
+import { changeLineup } from './personnel';
+import { prepareClubs } from './academy';
+import { openMarket } from './market';
 import '@fontsource/barlow-condensed/latin-900-italic.css';
 import '@fontsource/barlow-condensed/latin-800.css';
 import './style.css';
@@ -7,6 +10,8 @@ import { drills, practiceList, startHud, updateHud } from './playHud';
 import {
   auto,
   manage,
+  availableRelievers,
+  pitchingRole,
   started,
   type Tactic,
   createSeason,
@@ -64,6 +69,8 @@ function load(): Save {
           data.office = openOffice();
           data.office.accounted = data.season.day;
         }
+        if (data.season.schedule.length === 140 && !data.season.teams[0].reserves)
+          prepareClubs(data.season, data.office.year);
         return data;
       }
     }
@@ -640,6 +647,10 @@ function goTo(id: Screen) {
     if (!finished(s)) nextGame(s);
     else if (id === 'bench' || id === 'play') id = 'home';
   }
+  if (id === 'market') {
+    if (!finished(s)) id = 'home';
+    else save.office.plan ??= openMarket(s, save.office.year, save.office.funds);
+  }
   screen = id;
   if (id === 'play') {
     select('#office').replaceChildren();
@@ -756,7 +767,9 @@ function show(name: string) {
     toast('一球の判定後に操作できます');
     return;
   }
-  if (['home', 'front', 'roster', 'calendar', 'records', 'bench', 'play'].includes(name)) {
+  if (
+    ['home', 'front', 'roster', 'calendar', 'records', 'bench', 'play', 'market'].includes(name)
+  ) {
     const finalReview = finished(s) && name === 'home' && (screen === 'play' || screen === 'bench');
     goTo(name as Screen);
     if (finalReview) desk.handle('year-review', save);
@@ -764,6 +777,7 @@ function show(name: string) {
   }
   if (screen !== 'play' && desk.handle(name, save)) {
     if (!modal.open || name.startsWith('skip-')) refresh();
+    else persist();
     return;
   }
   const [cmd, a, b] = name.split('-');
@@ -781,18 +795,47 @@ function show(name: string) {
     case 'swap':
       if (desk.selected < 0) desk.selected = +a;
       else {
-        swap(s, desk.selected, +a);
+        if (+a >= 9 || desk.selected >= 9) changeLineup(s, desk.selected, +a);
+        else swap(s, desk.selected, +a);
         desk.selected = -1;
       }
       refresh();
       return;
     case 'arm':
       setStarter(s, +a);
+      desk.personnel.arm = -1;
       desk.selected = -1;
       refresh();
       return;
     case 'tactic':
-      if (screen !== 'bench' || !manage(s, a as Tactic)) return;
+      if (screen !== 'bench') return;
+      if (a === 'relief' && b === undefined && s.teams[0].reserves) {
+        const team = s.teams[0];
+        page(
+          '救援投手を選択',
+          availableRelievers(s)
+            .map((i) => {
+              const p = team.pitchers[i];
+              return (
+                '<button class="row" data-action="tactic-relief-' +
+                i +
+                '"><span>' +
+                p.name +
+                '</span><small>' +
+                pitchingRole(team, i) +
+                '　' +
+                p.velocity +
+                ' km/h　疲労 ' +
+                (p.fatigue ?? 0) +
+                '</small></button>'
+              );
+            })
+            .join(''),
+        );
+        return;
+      }
+      if (!manage(s, a as Tactic, b === undefined ? undefined : +b)) return;
+      modal.close();
       refresh();
       if (s.game.over) panel('result', save, kind);
       return;
@@ -801,7 +844,7 @@ function show(name: string) {
       return;
     case 'pick': {
       if (save.history.length !== +a) return;
-      const episode = episodes(s, save.history)[+a];
+      const episode = episodes(s, save.history, save.office.year)[+a];
       if (s.day < episode.day) return;
 
       save.history.push(+b);

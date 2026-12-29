@@ -1,3 +1,4 @@
+import { prepareClubs, conditionDay, grow } from './academy';
 import {
   auto,
   createSeason,
@@ -5,7 +6,6 @@ import {
   standings,
   type Fixture,
   type Game,
-  type Player,
   type Score,
   type Season,
 } from './engine';
@@ -21,6 +21,7 @@ export interface GameReport {
   lines: Game['lines'];
   result: '勝' | '敗' | '分';
   gate?: { income: number; spectators: number };
+  notices?: string[];
   beforeRank: number;
   rank: number;
 }
@@ -72,6 +73,7 @@ function schedule(year: number): Fixture[][] {
 export function newPennant(year = 2026, seed?: number): Season {
   const s = createSeason(seed);
   s.schedule = schedule(year);
+  prepareClubs(s, year);
   return s;
 }
 
@@ -147,6 +149,10 @@ export function recordGame(s: Season): GameReport | undefined {
     beforeRank: previousRank(s),
     rank: ownerRank(s),
   };
+  if (s.teams[0].reserves) {
+    const notices = conditionDay(s);
+    if (notices.length) report.notices = notices;
+  }
   f.report = report;
   return report;
 }
@@ -176,31 +182,18 @@ export function advanceThrough(s: Season, day: number, afterGame?: AfterGame) {
   return advance(s, day - s.day + (s.game.over ? 0 : 1), afterGame);
 }
 
-function returningPlayer(previous: Player, original: Player[]): Player {
-  const base = original.find((p) => p.number === previous.number)!;
-  // Regress a third of accumulated training gains toward each player's own
-  // baseline. Small improvements survive without every veteran reaching 99.
-  const retain = (key: 'contact' | 'power' | 'speed' | 'control' | 'velocity') =>
-    Math.round(base[key] + (previous[key] - base[key]) * (2 / 3));
-  return {
-    ...base,
-    contact: retain('contact'),
-    power: retain('power'),
-    speed: retain('speed'),
-    control: retain('control'),
-    velocity: retain('velocity'),
-  };
-}
-
-/** The caller keeps the old year's archive. Opening day uses the prior
- * batting order, the first pitcher in the rotation and fresh stat lines. */
+/** New schedule and cleared records. The winter market can replace the projected roster. */
 export function nextYear(s: Season, year: number): Season {
   if (!finished(s)) return s;
   const next = newPennant(year, s.seed);
+  const old = structuredClone(s.teams);
+  if (!old[0].reserves) prepareClubs({ ...next, teams: old }, year - 1);
   for (const team of next.teams) {
-    const previous = s.teams[team.id];
-    team.batters = previous.batters.map((p) => returningPlayer(p, team.batters));
-    team.pitchers = previous.pitchers.map((p) => returningPlayer(p, team.pitchers));
+    const previous = old[team.id];
+    team.batters = previous.batters.map((p) => grow(p));
+    team.reserves = previous.reserves!.map((p) => grow(p));
+    team.pitchers = previous.pitchers.map((p) => grow(p));
+    team.hook = previous.hook ?? 'normal';
   }
   return next;
 }

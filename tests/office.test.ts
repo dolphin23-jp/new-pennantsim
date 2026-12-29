@@ -6,6 +6,11 @@ import {
   completeGame,
   fund,
   grant,
+  chooseSponsor,
+  setPrice,
+  tickets,
+  sponsors,
+  estimate,
   offseason,
   openOffice,
   price,
@@ -131,7 +136,7 @@ test('最終戦の順位賞金は一度のみ。翌年は残高とスタンド�
   assert.equal(o.bonus, [18000, 12000, 9000, 6000, 4500, 3500][rank - 1]);
   assert.equal(o.funds, previous + o.lastReceipt + o.bonus);
   assert.equal(o.funds, 30000 + o.income + o.bonus - o.expenses);
-  const { funds, spectators } = o;
+  const { funds: beforeWinter, spectators } = o;
   assert.equal(
     reports(s).reduce((total, g) => total + g.gate!.income, 0),
     o.income,
@@ -146,7 +151,12 @@ test('最終戦の順位賞金は一度のみ。翌年は残高とスタンド�
   assert.equal(o.books.length, 1);
   const [book] = o.books;
   assert.equal(book.year, 2026);
+  const funds = beforeWinter - book.winter!.cost;
+  assert.equal(book.winter!.cost, Math.max(0, book.winter!.payroll - 30000) + book.winter!.bonus);
   assert.equal(book.funds, funds);
+  assert.equal(book.roster!.length, 22);
+  assert.ok(book.awards!.length > 4);
+  assert.equal(book.winter!.remaining, funds);
   assert.equal(book.spectators, spectators);
   assert.deepEqual(book.standings, yearResults(s));
   assert.ok(s.teams[0].batters.some((p) => book.star.startsWith(p.name)));
@@ -158,4 +168,34 @@ test('最終戦の順位賞金は一度のみ。翌年は残高とスタンド�
   skip(o, next, 1);
   assert.equal(o.funds, funds + 65);
   assert.equal(o.accounted, 1);
+});
+
+test('入場料、動員目標とスポンサー報酬は各年の試合と連動して確定する', () => {
+  const s = newPennant(2026, 278),
+    o = openOffice();
+  assert.ok(chooseSponsor(o, s, 0));
+  assert.ok(!chooseSponsor(o, s, 1));
+  assert.ok(setPrice(o, s, 0));
+  const projected = estimate(o, s.teams[0], false);
+  assert.ok(projected.spectators > estimate(o, s.teams[0], false, 1).spectators);
+  assert.ok(estimate(o, s.teams[0], false, 2).spectators < projected.spectators);
+  assert.equal(
+    projected.income,
+    65 + Math.round((projected.spectators * tickets[0].price) / 10000),
+  );
+  skip(o, s, 139);
+  const before = o.funds;
+  skip(o, s, 1);
+  assert.ok(o.spectators >= sponsors[0].goal);
+  assert.equal(o.reward, sponsors[0].amount);
+  assert.equal(o.funds, before + o.lastReceipt + o.bonus + o.reward!);
+  completeGame(o, s);
+  assert.equal(o.funds, before + o.lastReceipt + o.bonus + o.reward!);
+  assert.ok(!setPrice(o, s, 1));
+  const fresh = offseason(o, s);
+  assert.equal(o.ticket, undefined);
+  assert.equal(o.partner, undefined);
+  assert.equal(o.reward, undefined);
+  skip(o, fresh, 10);
+  assert.ok(!chooseSponsor(o, fresh, 0));
 });

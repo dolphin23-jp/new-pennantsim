@@ -1,0 +1,784 @@
+/* Office reports, contracts and recruitment */
+.news,
+.news > button,
+.news > div,
+.teamNav,
+.segments,
+.profileBtn,
+.pitchOptions,
+.focusButtons,
+.skillBars > div,
+.development article > div,
+.potential,
+.orderRow,
+.orderRow span,
+.winterBanner,
+.scoutHead,
+.scoutCost,
+.scoutRates,
+.contract,
+.receipt > div,
+.moveRow,
+.graph > div,
+.graph footer,
+.opponents > div:not(.strip) {
+  display: flex;
+  align-items: center;
+}
+.news,
+.teamNav,
+.winterBanner,
+.receipt > div,
+.development article > div,
+.graph footer {
+  justify-content: space-between;
+}
+.news,
+.teamNav {
+  padding: 12px var(--pad);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.news {
+  font-size: 13px;
+  min-height: 54px;
+}
+.news > button {
+  gap: 10px;
+  color: var(--blue);
+}
+.news > button span {
+  color: var(--ink);
+  margin-left: 4px;
+  white-space: normal;
+  text-align: left;
+}
+.news > div {
+  gap: 4px;
+}
+.news small {
+  color: var(--gray);
+  margin-right: 6px;
+  font-size: 12px;
+}
+.formDot {
+  border-radius: 50%;
+  height: 23px;
+  width: 23px;
+  background: #6c7e96;
+  color: white;
+  font-size: 11px;
+}
+.won {
+  background: #de3b4d;
+}
+.lost {
+  background: #2a65c6;
+}
+.policyTiles,
+.development,
+.talentGrid,
+.growthGrid,
+.reportGrid,
+.winterGrid {
+  display: grid;
+  gap: var(--gap);
+}
+.policyTiles,
+.development {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 var(--pad) var(--pad);
+}
+.policyTiles button,
+.development article,
+.prospect {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  background: #f6f9fd;
+}
+.policyTiles button {
+  position: relative;
+  align-items: flex-start;
+  flex-direction: column;
+  white-space: normal;
+  text-align: left;
+  gap: 6px;
+  font-size: 14px;
+}
+.policyTiles b {
+  font-size: 16px;
+}
+.policyTiles small,
+.teamNav span,
+.development small,
+.scoutHead small,
+.scoutCost {
+  font-size: 12px;
+  color: var(--gray);
+}
+.policyTiles button.chosen {
+  border-color: #196de5;
+  box-shadow: inset 0 0 0 1px #196de5;
+  background: #edf5ff;
+  color: #0854bd;
+}
+.policyTiles .chosen:after {
+  content: '✓';
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  color: white;
+  background: var(--blue);
+  border-radius: 50%;
+  width: 21px;
+  height: 21px;
+  font-size: 14px;
+  text-align: center;
+}
+.policyTiles button:disabled:not(.chosen) {
+  opacity: 0.72;
+}
+.objective,
+.potential i,
+.restMeter i,
+.skillBars i,
+.opponents i:not(.mark) {
+  display: block;
+  width: 100%;
+  position: relative;
+  background: #dbe5f4;
+  height: 6px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.objective b,
+.potential i b,
+.skillBars i b,
+.restMeter i:after,
+.opponents i:not(.mark) b,
+.opponents i:not(.mark) u {
+  display: block;
+  position: absolute;
+  height: 100%;
+  top: 0;
+  left: 0;
+  background: #1175de;
+  border-radius: 5px;
+}
+.sponsorDetail {
+  display: grid;
+  gap: 14px;
+}
+.policyTiles button:not(:disabled):hover,
+.prospect:hover,
+#office .smallBtn:not(:disabled):hover {
+  background: #eaf3ff;
+  border-color: #1663dd;
+  filter: none;
+}
+.staffTable tr.divider {
+  border-top: 3px solid #b7c9e0;
+}
+#office .staffTable td {
+  padding-block: 7px;
+}
+.segments,
+.focusButtons {
+  gap: 4px;
+  background: #ecf2fc;
+  padding: 4px;
+  border-radius: 8px;
+}
+.segments button,
+.focusButtons button,
+.smallBtn {
+  font-size: 13px;
+  color: var(--gray);
+  padding: 8px 17px;
+  border-radius: 6px;
+}
+.segments .active,
+.focusButtons .active {
+  background: #085fc7;
+  color: white;
+  box-shadow: 0 2px 4px #072d5526;
+}
+.segments button:not(.active):hover,
+.focusButtons button:not(.active):hover {
+  background: #dce8ff;
+}
+#office .profileBtn {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  color: #1156ae;
+}
+.profileBtn:hover span {
+  text-decoration: underline;
+}
+.profileBtn .face,
+.scoutHead .face {
+  height: 42px;
+  border-radius: 6px;
+}
+.profileBtn small,
+.subText,
+.development small,
+.scoutHead b,
+.contract small,
+.outgoing span small {
+  display: block !important;
+  font-size: 11px;
+  margin: 2px 0 0;
+  color: var(--gray);
+}
+#office .smallBtn {
+  border: 1px solid #c6d9f1;
+  padding: 6px 10px;
+  background: #eff6ff;
+  color: #1555a5;
+  font-size: 12px;
+}
+#office .smallBtn:disabled {
+  opacity: 0.58;
+  color: var(--gray);
+}
+.restMeter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #007257;
+}
+.restMeter i {
+  width: 42px;
+}
+.restMeter i:after {
+  content: '';
+  background: currentColor;
+  width: var(--rest);
+}
+.tired {
+  color: #b66b09;
+}
+.danger,
+.hurt {
+  color: #cd344d;
+}
+.ratingChip {
+  display: inline-grid;
+  place-items: center;
+  width: 31px;
+  height: 28px;
+  border-radius: 6px;
+  background: #516b8a;
+  font: 800 19px/1 var(--latin);
+  color: white;
+}
+.ratingChip.blue {
+  background: #1169d3;
+}
+.ratingChip.golden {
+  background: #ffda47;
+  color: #202f48;
+}
+.pitchOptions {
+  gap: 6px;
+  font-size: 12px;
+}
+.development article > div {
+  gap: 10px;
+  font-size: 14px;
+  text-align: right;
+}
+.development .potential {
+  font-size: 12px;
+  white-space: nowrap;
+  margin: 14px 0;
+}
+.potential i {
+  height: 9px;
+}
+.potential i b:first-child {
+  background: #85baff;
+}
+.focusButtons button {
+  padding: 8px 4px;
+  flex: 1;
+  font-size: 12px;
+}
+.skillBars {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 13px;
+}
+.skillBars span {
+  min-width: 60px;
+}
+.skillBars strong {
+  min-width: 80px;
+  text-align: right;
+}
+.skillBars i {
+  background: #30476b;
+  height: 9px;
+}
+.skillBars i b {
+  background: linear-gradient(90deg, #338aff, #6ce1ff);
+}
+dialog .focusButtons {
+  background: #193257;
+}
+dialog .focusButtons button,
+dialog .outgoing small,
+dialog .contract small {
+  color: #d1e4ff;
+}
+dialog .focusButtons .active {
+  background: var(--gold);
+  color: var(--navy);
+}
+dialog .focusButtons button:not(.active):hover {
+  background: #24477b;
+}
+.board .segments {
+  margin: 0 var(--pad) 14px;
+  overflow: auto;
+}
+.board .segments button {
+  flex: 1;
+}
+.reportGrid {
+  grid-template-columns: 1.4fr 1fr;
+}
+.graph > div:not(.strip) {
+  height: 140px;
+  padding: 0 var(--pad);
+  gap: 12px;
+}
+.graph aside {
+  display: grid;
+  grid-template-rows: repeat(6, 1fr);
+  height: 100%;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--gray);
+  font-size: 13px;
+}
+.graph svg:not(.strip svg) {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.graph footer {
+  margin: 8px var(--pad) var(--pad) 55px;
+  font-size: 12px;
+  color: var(--gray);
+}
+.opponents > div:not(.strip) {
+  padding: 4px var(--pad);
+  gap: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.opponents {
+  padding-bottom: 14px;
+}
+.opponents i:not(.mark) {
+  height: 9px;
+}
+.opponents i:not(.mark) b {
+  background: #e4425d;
+}
+.opponents i:not(.mark) u {
+  left: auto;
+  right: 0;
+}
+.winterBanner {
+  background:
+    linear-gradient(105deg, #071b43 15%, #092557ed 42%, #063d80a9),
+    url('/park.png') center 58% / cover;
+  border-radius: var(--curve);
+  padding: 20px 26px;
+  color: white;
+  gap: 18px;
+}
+.winterBanner > div > small {
+  font: italic 900 19px var(--latin);
+  letter-spacing: 0.05em;
+  color: var(--gold);
+}
+.winterBanner h2 {
+  margin: 4px 0;
+  font-size: 24px;
+}
+.winterBanner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.orderRow {
+  gap: 6px;
+}
+.orderRow span {
+  justify-content: center;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 62px;
+  padding: 7px;
+  background: #061938bd;
+  border: 1px solid #ffffff40;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.orderRow span.onPick {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: #0a2754;
+}
+.winterGrid {
+  grid-template-columns: minmax(0, 1.8fr) minmax(332px, 1fr);
+  align-items: start;
+}
+.draftSide,
+.draftList {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.draftList .strip {
+  padding-block: 12px;
+  flex-wrap: wrap;
+}
+.talentGrid,
+.growthGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 var(--pad) var(--pad);
+}
+.prospect {
+  gap: 10px;
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  padding: 14px;
+  font-size: 13px;
+}
+.scoutHead {
+  gap: 11px;
+}
+.scoutHead .face {
+  height: 50px;
+}
+.scoutHead b {
+  color: var(--ink);
+  font-size: 17px;
+}
+.scoutPotential {
+  margin-left: auto;
+  text-align: center;
+  font-size: 11px;
+  color: var(--blue);
+}
+.scoutPotential strong {
+  display: block;
+  font: italic 900 30px/1 var(--latin);
+}
+.scoutRates {
+  gap: 8px;
+}
+.scoutCost {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.scoutCost svg {
+  margin-left: auto;
+  color: var(--blue);
+}
+.growthGrid > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.growthGrid span {
+  margin-right: auto;
+}
+.growthGrid b {
+  width: 28px;
+  text-align: right;
+}
+.receipt {
+  font-size: 14px;
+  margin: 0 var(--pad, 0) 15px;
+  line-height: 2.15;
+}
+.receipt > div:last-child {
+  margin-top: 9px;
+  border-top: 1px solid #949faf73;
+  padding-top: 7px;
+}
+.receipt > div:last-child b {
+  font-size: 18px;
+  color: var(--blue, var(--gold));
+}
+.winterActs {
+  display: grid;
+  gap: 8px;
+  margin: var(--pad);
+}
+.minor {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--blue);
+}
+.moveRow {
+  padding: 9px 12px;
+  gap: 6px;
+  font-size: 12px;
+  border-top: 1px solid #91a3b247;
+  flex-wrap: wrap;
+}
+.moveRow span {
+  color: var(--gray, #a1caf6);
+  min-width: 43px;
+  text-align: center;
+}
+.moveRow small {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+}
+.skyMove {
+  background: #eef5ff;
+}
+dialog .skyMove {
+  background: #17355a;
+}
+.contract {
+  justify-content: space-between;
+  background: #1b385e;
+  border-radius: 10px;
+  padding: 16px;
+  gap: 9px;
+}
+.contract small,
+.outgoing span small {
+  margin-top: 6px;
+}
+.outgoing b {
+  font-size: 13px;
+}
+@media (max-width: 1090px) {
+  .scoutCost {
+    font-size: 11px;
+  }
+  .talentGrid,
+  .growthGrid {
+    gap: 8px;
+  }
+  .prospect {
+    font-size: 12px;
+    padding: 10px;
+  }
+  .development {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .policyTiles button {
+    padding: 12px;
+    font-size: 13px;
+  }
+  .policyTiles b {
+    font-size: 14px;
+  }
+}
+@media (max-width: 990px) {
+  .winterGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .draftSide {
+    grid-row: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .draftSide > section:first-child {
+    grid-column: 1/-1;
+  }
+  .draftSide > section:not(:first-child) {
+    max-height: 155px;
+    overflow: auto;
+  }
+  .winterActs {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .winterActs button {
+    flex: 1;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .orderRow span {
+    min-width: 46px;
+    padding: 6px 4px;
+  }
+  .news > div:has(.formDot) {
+    display: none;
+  }
+  .reportGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 740px) {
+  .winterBanner {
+    display: block;
+    padding: 16px;
+  }
+  .winterBanner h2 {
+    font-size: 20px;
+  }
+  .orderRow {
+    margin-top: 10px;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .orderRow span {
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    padding: 4px 0;
+  }
+  .news {
+    font-size: 12px;
+    padding: 10px 12px;
+  }
+  .news > button {
+    gap: 6px;
+  }
+  .news > button b,
+  .news > div {
+    display: none;
+  }
+  .news > button span {
+    margin-left: 0;
+  }
+  .draftSide {
+    display: contents;
+  }
+  .draftSide > section:not(:first-child) {
+    max-height: 270px;
+  }
+  .draftList {
+    display: contents;
+  }
+  .draftList > section:first-child {
+    order: -1;
+  }
+  .draftSide > section:first-child {
+    order: -2;
+  }
+  .draftSide .receipt {
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .draftSide .receipt > div:last-child {
+    margin-top: 3px;
+  }
+  .draftSide .receipt > div:last-child b {
+    font-size: 15px;
+  }
+  .segments button {
+    padding: 7px 12px;
+  }
+  .teamNav {
+    justify-content: center;
+  }
+  .policyTiles,
+  .development {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .policyTiles button {
+    gap: 4px;
+  }
+  .board .segments button {
+    font-size: 12px;
+    padding: 8px 11px;
+  }
+  .profileBtn .face {
+    display: none;
+  }
+  .pitchOptions {
+    flex-direction: column;
+    gap: 4px;
+  }
+  #office .staffTable td {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  #office .staffTable th {
+    font-size: 11px;
+  }
+  .restMeter i {
+    display: none;
+  }
+  .growthGrid > div {
+    font-size: 11px;
+  }
+  .prospect {
+    font-size: 11px;
+  }
+  .graph > div:not(.strip) {
+    height: 125px;
+  }
+  .opponents > div:not(.strip) {
+    font-size: 11px;
+  }
+}
+@media (max-width: 595px) {
+  .talentGrid,
+  .growthGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prospect {
+    padding: 12px;
+    font-size: 13px;
+  }
+  .winterActs button {
+    min-width: 115px;
+  }
+  .draftList .segments button {
+    font-size: 12px;
+  }
+}
+
+.opponents .mark {
+  flex: none;
+}
+.scoutField {
+  display: block;
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
+}
+.pitchingNotes {
+  background: #06172f63;
+  padding: 10px 16px;
+  border-radius: 8px;
+}
+@media (max-width: 410px) {
+  .scoutCost {
+    font-size: 10px;
+  }
+  .prospect {
+    font-size: 12px;
+  }
+  .contract {
+    font-size: 13px;
+  }
+}
