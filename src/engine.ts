@@ -113,6 +113,17 @@ export interface Result {
   over: boolean;
 }
 
+/** Final state of one live ball. Runs exclude scores erased by a force out.
+ * A batter can earn a single and still be tagged out trying for second. */
+export interface PlayOutcome {
+  bases: Game['bases'];
+  runs: number;
+  outs: number;
+  hitBases: 0 | 1 | 2 | 3;
+  caught: boolean;
+  label: string;
+}
+
 /** One match every Wednesday and Saturday. Rotate the other five clubs around
  * club 0, then reverse the fixtures to give each pair both home advantages. */
 function makeSchedule(): Fixture[][] {
@@ -386,9 +397,16 @@ function advance(s: Season, code: ResultCode, play: Matchup): number {
       break;
     }
   }
-  // A non-homer walk-off ends immediately when the winning run crosses.
-  if (code !== 'HR' && !g.top && g.inning === 9) return Math.min(runs, g.runs[0] - g.runs[1] + 1);
   return runs;
+}
+
+function fieldCode(outcome: PlayOutcome): ResultCode {
+  if (outcome.hitBases === 3) return '3B';
+  if (outcome.hitBases === 2) return '2B';
+  if (outcome.hitBases === 1) return '1B';
+  if (outcome.caught && outcome.runs > 0) return 'SF';
+  if (outcome.outs >= 2) return 'DP';
+  return outcome.caught ? 'FO' : 'GO';
 }
 
 function settle(s: Season, fixture: Fixture) {
@@ -409,10 +427,17 @@ function settle(s: Season, fixture: Fixture) {
   }
 }
 
-function record(s: Season, fixture: Fixture, play: Matchup, code: ResultCode): Result {
+function record(
+  s: Season,
+  fixture: Fixture,
+  play: Matchup,
+  pitchCode: ResultCode,
+  outcome?: PlayOutcome,
+): Result {
   const { game: g } = s;
   const { batter, pitcher } = play;
   const side = g.top ? 0 : 1;
+  let code = outcome ? fieldCode(outcome) : pitchCode;
   g.pitches++;
   g.pitchCounts[g.top ? 1 : 0]++;
   pitcher.pitches++;
@@ -420,7 +445,7 @@ function record(s: Season, fixture: Fixture, play: Matchup, code: ResultCode): R
   if ((code === 'strike' || code === 'miss') && ++g.strikes === 3) code = 'K';
   if (code === 'foul' && g.strikes < 2) g.strikes++;
 
-  const label = descriptions[code];
+  const label = outcome?.label || descriptions[code];
   if (code === 'ball' || code === 'strike' || code === 'miss' || code === 'foul') {
     return { code, label, runs: 0, atBatOver: false, halfOver: false, over: false };
   }
@@ -429,8 +454,15 @@ function record(s: Season, fixture: Fixture, play: Matchup, code: ResultCode): R
   g.lastKind = null;
   g.order[side] = (g.order[side] + 1) % 9;
   if (code !== 'BB' && code !== 'SF') batter.ab++;
-  const runs = advance(s, code, play);
-  if (code === 'HR' || code === '1B' || code === '2B' || code === '3B') {
+  // A live play already moved the runners. Never roll CPU advancement again.
+  if (outcome) g.bases = [...outcome.bases];
+  let runs = outcome?.runs ?? advance(s, code, play);
+  if (code !== 'HR' && !g.top && g.inning === 9) {
+    // A non-homer walk-off ends when the winning run crosses.
+    runs = Math.min(runs, g.runs[0] - g.runs[1] + 1);
+  }
+  const hit = code === 'HR' || code === '1B' || code === '2B' || code === '3B';
+  if (hit) {
     g.hits[side]++;
     if (play.batting && batter.number === 7 && pitcher.name === '神崎 蓮') {
       fixture.duelHits = (fixture.duelHits ?? 0) + 1;
@@ -440,12 +472,12 @@ function record(s: Season, fixture: Fixture, play: Matchup, code: ResultCode): R
       batter.hr++;
       batter.power = rating(batter.power, 1);
     }
-  } else if (code !== 'BB') {
-    const outs = code === 'DP' ? 2 : 1;
-    g.outs += outs;
-    pitcher.outs += outs;
-    if (code === 'K' && ++pitcher.k % 5 === 0) pitcher.control = rating(pitcher.control, 1);
   }
+  const simulatedOuts = hit || code === 'BB' ? 0 : code === 'DP' ? 2 : 1;
+  const outs = Math.min(outcome?.outs ?? simulatedOuts, 3 - g.outs);
+  g.outs += outs;
+  pitcher.outs += outs;
+  if (code === 'K' && ++pitcher.k % 5 === 0) pitcher.control = rating(pitcher.control, 1);
   if (code !== 'DP') batter.rbi += runs;
   pitcher.er += runs;
   g.runs[side] += runs;
@@ -470,7 +502,12 @@ function record(s: Season, fixture: Fixture, play: Matchup, code: ResultCode): R
 
 export type AutoMode = 'atBat' | 'half' | 'game';
 
-function simulate(s: Season, fixture: Fixture, mode: AutoMode, input?: PitchInput): Result {
+interface Delivery {
+  input: PitchInput;
+  outcome?: PlayOutcome;
+}
+
+function simulate(s: Season, fixture: Fixture, mode: AutoMode, delivery?: Delivery): Result {
   if (s.game.over) {
     return {
       code: 'strike',
@@ -484,8 +521,9 @@ function simulate(s: Season, fixture: Fixture, mode: AutoMode, input?: PitchInpu
   let result: Result;
   do {
     const play = matchup(s, fixture);
-    result = record(s, fixture, play, resolvePitch(s, play, input));
-    if (input || (mode === 'atBat' && result.atBatOver) || (mode === 'half' && result.halfOver))
+    const code = resolvePitch(s, play, delivery?.input);
+    result = record(s, fixture, play, code, delivery?.outcome);
+    if (delivery || (mode === 'atBat' && result.atBatOver) || (mode === 'half' && result.halfOver))
       break;
   } while (!result.over);
   return result;
@@ -493,9 +531,9 @@ function simulate(s: Season, fixture: Fixture, mode: AutoMode, input?: PitchInpu
 
 // A match and the two out-of-town results are committed on the same action.
 // CPU fixtures share club records, never the user's live count or story buffs.
-function playUser(s: Season, mode: AutoMode, input?: PitchInput) {
+function playUser(s: Season, mode: AutoMode, delivery?: Delivery) {
   const [fixture, ...others] = s.schedule[s.day];
-  const result = simulate(s, fixture, mode, input);
+  const result = simulate(s, fixture, mode, delivery);
   if (result.over) {
     for (const match of others) {
       if (match.runs) continue;
@@ -509,7 +547,17 @@ function playUser(s: Season, mode: AutoMode, input?: PitchInput) {
 
 /** Resolve one live pitch. */
 export function pitch(s: Season, input: PitchInput) {
-  return playUser(s, 'atBat', input);
+  return playUser(s, 'atBat', { input });
+}
+
+/** Plan the trajectory without committing a pitch, standings or RNG changes. */
+export function previewPitch(s: Season, input: PitchInput): ResultCode {
+  return pitch(structuredClone(s), input).code;
+}
+
+/** Reproduce the previewed delivery, substituting the live field result. */
+export function finishPlay(s: Season, input: PitchInput, play: PlayOutcome): Result {
+  return playUser(s, 'atBat', { input, outcome: play });
 }
 
 /** Fast-forward from the current count. Returns the final pitch's result. */

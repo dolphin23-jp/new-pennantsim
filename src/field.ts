@@ -3,7 +3,6 @@ import { drawPitcher, drawFielder, drawRunner } from './pitcher';
 import { current, type Season, type PitchKind } from './engine';
 type Ctx = CanvasRenderingContext2D;
 const sky = new Image();
-sky.src = './stadium.png';
 
 export type Point = { x: number; y: number };
 export type Frame = {
@@ -15,6 +14,7 @@ export type Frame = {
   target: Point;
   kind: PitchKind;
   hit: number;
+  departure?: { x: number; y: number; z: number };
   homer: boolean;
   direction: number;
   grounder: boolean;
@@ -194,6 +194,7 @@ export class Field {
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
     new ResizeObserver(() => this.resize()).observe(canvas);
+    sky.src = './stadium.png';
     sky.addEventListener('load', () => this.resize());
     this.resize();
   }

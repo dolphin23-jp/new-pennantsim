@@ -1074,3 +1074,9 @@ td button:not(:disabled) {
 .face.rival {
   background-image: url('/rivals.png');
 }
+.world {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}

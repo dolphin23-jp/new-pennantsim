@@ -1,21 +1,30 @@
 import '@fontsource/barlow-condensed/latin-900-italic.css';
 import '@fontsource/barlow-condensed/latin-800.css';
 import './style.css';
+import './play.css';
+import { LivePlay, fair, type RunCommand } from './live';
+import { drills, practiceList, startHud, updateHud } from './playHud';
 import {
   auto,
   createSeason,
   current,
   nextGame,
   pitch,
+  previewPitch,
+  finishPlay,
+  type PitchInput,
   setStarter,
   swap,
   type PitchKind,
   type AutoMode,
   type Season,
 } from './engine';
-import { Field, type Frame, type Point } from './field';
+import type { Frame, Point } from './field';
+import type { Tour } from './world';
+import { icon } from './art';
+import { View } from './view';
 import { header, deck, select, actionLabel, overlay, pitches } from './hud';
-import { panel, modal, story, team, type Save } from './panels';
+import { page, panel, modal, story, team, type Save } from './panels';
 import { episodes } from './story';
 import { sound } from './audio';
 
@@ -61,7 +70,7 @@ function persist() {
 const fx = (cue: Parameters<typeof sound>[0]) => {
   if (save.audio) sound(cue);
 };
-const field = new Field(select<HTMLCanvasElement>('canvas'));
+const field = new View(select<HTMLCanvasElement>('canvas'));
 const center = () => ({ x: 0, y: 0 });
 const f: Frame = {
   aim: center(),
@@ -81,7 +90,11 @@ const gauge = select('#gauge'),
   needle = select('#gauge i'),
   feedback = select('#feedback');
 const limit = (x: number, low = 0, high = 1) => Math.max(low, Math.min(high, x));
-let phase: 'ready' | 'gauge' | 'live' | 'replay' = 'ready';
+let play: LivePlay | undefined;
+let drill = -1;
+let pendingInput: PitchInput | undefined;
+const followThrough = 0.25;
+let phase: 'field' | 'settled' | 'ready' | 'gauge' | 'live' | 'replay' = 'ready';
 let elapsed = 0,
   travel = 0,
   speed = 0,
@@ -118,6 +131,11 @@ function refresh() {
   persist();
 }
 function clearFrame() {
+  play = undefined;
+  pendingInput = undefined;
+  drill = -1;
+  f.departure = undefined;
+  document.body.classList.remove('inplay');
   phase = 'ready';
   elapsed = 0;
   f.hit = -1;
@@ -165,7 +183,7 @@ function launch() {
   label();
 }
 function action() {
-  if (phase === 'replay') return;
+  if (play || phase === 'replay') return;
   if (s.game.over) {
     panel('result', save, kind);
     return;
@@ -205,8 +223,23 @@ function contact() {
     ? limit(1 - Math.max(0, aimError - 0.16) / (f.power ? 0.62 : 1.04))
     : limit(Math.max(Math.abs(f.aim.x), Math.abs(f.aim.y)));
   replay = structuredClone(s);
-  const r = pitch(s, { strike, swing, aim, timing, kind: f.kind, speed, powerSwing: f.power });
-  const hit = ['HR', '1B', '2B', '3B', 'GO', 'FO', 'DP', 'SF', 'foul'].includes(r.code);
+  const input = { strike, swing, aim, timing, kind: f.kind, speed, powerSwing: f.power };
+  const code = previewPitch(s, input);
+  if (fair(code)) {
+    const pull = batting ? limit(delta / 160, -1, 1) : Math.random() * 2 - 1;
+    f.hit = 0;
+    f.grounder = code === 'GO' || code === 'DP';
+    f.direction = limit(0.82 * pull + 0.56 * (Math.random() - 0.5), -0.98, 0.98);
+    if (!batting) swingAt = elapsed - 80;
+    pendingInput = input;
+    fx('bat');
+    play = new LivePlay(s, code, f.direction);
+    phase = 'field';
+    f.departure = undefined;
+    return;
+  }
+  const r = pitch(s, input);
+  const hit = r.code === 'HR' || r.code === 'foul';
   const bad = !batting
     ? precision > 0.86
       ? 'ナイスピッチ！'
@@ -228,7 +261,7 @@ function contact() {
   if (hit) {
     f.hit = 0;
     f.homer = r.code === 'HR';
-    f.grounder = r.code === 'GO' || r.code === 'DP';
+    f.grounder = false;
     const pull = batting ? limit(delta / 160, -1, 1) : Math.random() * 2 - 1;
     f.direction =
       r.code === 'foul'
@@ -238,7 +271,7 @@ function contact() {
         : limit(0.82 * pull + 0.56 * (Math.random() - 0.5), -0.98, 0.98);
     fx('bat');
   } else fx('catch');
-  if (r.runs || (f.hit === 0 && ['1B', '2B', '3B'].includes(r.code))) fx('crowd');
+  if (r.runs) fx('crowd');
   const info = [
     f.kind + '　' + speed + ' km/h',
     bad,
@@ -255,6 +288,96 @@ function contact() {
   overlay(s);
   label();
   persist();
+}
+function enterDrill(id: number) {
+  clearFrame();
+  modal.close();
+  const d = drills[id];
+  drill = id;
+  const practice = createSeason(9331);
+  practice.game.top = d.batting;
+  practice.game.bases = d.base
+    ? [null, null, null].map((_, i) => (i === d.base - 1 ? 6 : null))
+    : [null, null, null];
+  replay = practice;
+  play = new LivePlay(practice, d.code, d.direction);
+  phase = 'field';
+  feedback.className = '';
+  startHud(play, id, practice);
+}
+function endDrill() {
+  modal.close();
+  clearFrame();
+  refresh();
+  feedback.className = '';
+}
+function settlePlay(p: LivePlay) {
+  const outcome = p.result();
+  if (drill >= 0) {
+    const ok =
+      drill === 0
+        ? outcome.outs === 1
+        : drill === 1
+          ? outcome.caught
+          : drill === 2
+            ? outcome.outs === 2
+            : drill === 3
+              ? outcome.hitBases >= 2
+              : outcome.runs > 0;
+    const advice = [
+      '黄色の円をタップすると野手がそこまで走ります。捕球前に一塁を押して送球を予約できます。',
+      '落下点に入ると自動捕球。三塁の走者を刺すには、本塁への送球を予約します。',
+      '最初に二塁、その送球が始まったら一塁を押して連続送球。',
+      '進塁を一度押し、一塁を回って二塁を狙います。返球が速ければ帰塁を選べます。',
+      '三塁走者を選び、進塁を押します。捕球前でもタッチアップを予約できます。',
+    ];
+    page(
+      drills[drill].title,
+      '<div class="final"><h3>' +
+        (ok ? '練習成功！' : '練習結果') +
+        '</h3>' +
+        outcome.label +
+        '　' +
+        outcome.runs +
+        '得点</div><p>' +
+        advice[drill] +
+        '</p><button class="row" data-action="drill-' +
+        drill +
+        '">もう一度</button><button class="row" data-action="practice">練習を選び直す</button><button class="primary full" data-action="endDrill">試合に戻る</button>',
+    );
+    phase = 'settled';
+    return;
+  }
+  const r = finishPlay(s, pendingInput!, outcome);
+  if (r.runs || outcome.hitBases) fx('crowd');
+  const sub = [f.kind + '　' + speed + ' km/h', r.halfOver && !r.over ? 'チェンジ' : '']
+    .filter(Boolean)
+    .join('　');
+  report(r.label + (r.runs ? '　+' + r.runs + '点' : ''), sub, 1800);
+  phase = 'settled';
+  elapsed = 0;
+  persist();
+}
+function stepPlay(p: LivePlay, dt: number) {
+  // Keep the ball in flight through the cut to the field camera.
+  const atPlate = drill < 0 && p.elapsed < followThrough;
+  const dir = (arrow: string, key: string) =>
+    Number(keys.has('Arrow' + arrow) || keys.has('Key' + key));
+  const prev = p.stage;
+  p.update(
+    dt * (save.slow ? 0.68 : 1),
+    dir('Right', 'D') - dir('Left', 'A'),
+    dir('Down', 'S') - dir('Up', 'W'),
+  );
+  if (atPlate) {
+    f.hit = p.elapsed;
+    f.departure = p.ball;
+    if (p.elapsed < followThrough) return;
+    startHud(p, -1, s);
+  }
+  if (prev !== p.stage) fx(p.stage === 'throw' ? 'throw' : 'catch');
+  updateHud(p);
+  if (p.done) settlePlay(p);
 }
 const keys = new Set<string>();
 let now = performance.now(),
@@ -282,6 +405,15 @@ function tick(time: number) {
     }
     if (elapsed >= windup + travel + 65) contact();
   }
+  if (phase === 'field' && play) stepPlay(play, dt / 1000);
+  if (phase === 'settled' && elapsed > 1050) {
+    if (drill >= 0) endDrill();
+    else {
+      clearFrame();
+      refresh();
+      if (s.game.over) panel('result', save, kind);
+    }
+  }
   if (phase === 'replay') {
     if (f.hit >= 0) f.hit = elapsed / (f.homer ? 1050 : 650);
     if (elapsed > (f.homer && f.hit >= 0 ? 1220 : 710)) {
@@ -291,9 +423,67 @@ function tick(time: number) {
     }
   }
   f.swing = limit((elapsed - swingAt) / 220);
-  field.draw(replay ?? s, f, clock / 1000);
+  field.draw(
+    replay ?? s,
+    f,
+    clock / 1000,
+    drill >= 0 || (play && play.elapsed >= followThrough) ? play : undefined,
+  );
+}
+function inspect(subject: Tour['subject']) {
+  field.tour = {
+    subject,
+    angle: subject === 'stadium' ? 0.48 : subject === 'pitcher' ? -0.53 : 1.02,
+    zoom: 1,
+  };
+  document.body.classList.add('touring');
+  feedback.className = '';
+  select('#overlay').innerHTML =
+    '<div class="playLabel">球場カメラ</div><button class="playHelp" data-action="resume">試合に戻る ' +
+    icon('X', 16) +
+    '</button><div class="liveNote">左右にドラッグで回転</div>';
+  select('#console').innerHTML =
+    '<div class="liveButtons tourControls">' +
+    (['stadium', 'batter', 'pitcher'] as const)
+      .map(
+        (k, i) =>
+          '<button data-action="look-' +
+          k +
+          '" class="' +
+          (subject === k ? 'chosen' : '') +
+          '">' +
+          ['球場', '打者', '投手'][i] +
+          '</button>',
+      )
+      .join('') +
+    '<button data-action="zoomOut" aria-label="縮小">−</button><button data-action="zoomIn" aria-label="拡大">＋</button></div>';
+}
+function exitCamera() {
+  field.tour = undefined;
+  document.body.classList.remove('touring');
+  refresh();
 }
 function show(name: string) {
+  if (phase === 'ready' && name === 'tour') {
+    inspect('stadium');
+    return;
+  }
+  if (field.tour) {
+    if (name.startsWith('look-')) {
+      inspect(name.slice(5) as Tour['subject']);
+      return;
+    }
+    if (name === 'zoomIn' || name === 'zoomOut') {
+      field.tour.zoom = limit(
+        field.tour.zoom * (name === 'zoomIn' ? 0.83 : 1.2),
+        0.62,
+        field.tour.subject === 'stadium' ? 1.3 : 2.2,
+      );
+      return;
+    }
+    exitCamera();
+    if (name === 'resume' || name === 'play') return;
+  }
   if (name === 'sound' || name === 'audio') {
     save.audio = !save.audio;
     fx('click');
@@ -307,7 +497,38 @@ function show(name: string) {
     return;
   }
   fx('click');
+  if (name === 'endDrill') {
+    endDrill();
+    return;
+  }
+  if (name === 'practice' && (phase === 'ready' || drill >= 0)) {
+    if (drill >= 0) endDrill();
+    practiceList();
+    return;
+  }
+  if (name.startsWith('drill-')) {
+    enterDrill(Number(name.split('-')[1]));
+    return;
+  }
+  if (phase === 'field' && play) {
+    if (name.startsWith('throw-')) {
+      play.queue(+name.split('-')[1]);
+      return;
+    }
+    if (name.startsWith('runner-')) {
+      play.selected = name === 'runner-all' ? -1 : +name.split('-')[1];
+      return;
+    }
+    if (['go', 'back', 'hold'].includes(name)) {
+      play.command(name as RunCommand);
+      return;
+    }
+  }
   if (name === 'close' || name === 'play') {
+    if (phase === 'settled' && drill >= 0) {
+      endDrill();
+      return;
+    }
     modal.close();
     return;
   }
@@ -407,6 +628,36 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (e) => {
   if (modal.open || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (field.tour) {
+    if (e.code === 'Escape') exitCamera();
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight')
+      field.tour.angle += e.code === 'ArrowLeft' ? -0.15 : 0.15;
+    return;
+  }
+  if (phase === 'field' && play) {
+    const k = e.code;
+    if (k === 'Escape') {
+      show(drill >= 0 ? 'endDrill' : 'help');
+      return;
+    }
+    if (k.startsWith('Arrow') || ['KeyA', 'KeyD', 'KeyS', 'KeyW'].includes(k)) {
+      e.preventDefault();
+      keys.add(k);
+    }
+    if (e.repeat) return;
+    if (!play.batting && /^(Digit|Numpad)[1-4]$/.test(k)) play.queue(Number(k.at(-1)));
+    if (play.batting) {
+      if (k === 'Tab') {
+        e.preventDefault();
+        const ids = [-1, ...play.runners.filter((r) => r.active).map((r) => r.start)];
+        play.selected = ids[(ids.indexOf(play.selected) + 1) % ids.length];
+      }
+      if (k === 'KeyA' || k === 'ArrowLeft') play.command('back');
+      if (k === 'KeyS' || k === 'ArrowDown') play.command('hold');
+      if (k === 'KeyD' || k === 'ArrowRight') play.command('go');
+    }
+    return;
+  }
   if (e.code.startsWith('Arrow')) {
     e.preventDefault();
     keys.add(e.code);
@@ -422,7 +673,17 @@ document.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 const canvas = select<HTMLCanvasElement>('canvas');
+let lastX = 0;
 function move(e: PointerEvent) {
+  if (field.tour) {
+    if (e.buttons) field.tour.angle -= (e.clientX - lastX) * 0.009;
+    lastX = e.clientX;
+    return;
+  }
+  if (play && !play.batting && e.buttons) {
+    play.moveTo(field.ground(e.clientX, e.clientY));
+    return;
+  }
   if (phase !== 'ready' && !(phase === 'live' && current(s).batting && swingAt === Infinity))
     return;
   const point = field.locate(e.clientX, e.clientY);
@@ -431,10 +692,15 @@ function move(e: PointerEvent) {
 }
 canvas.onpointermove = move;
 canvas.onpointerdown = (e) => {
-  move(e);
+  lastX = e.clientX;
+  if (play && !play.batting) play.moveTo(field.ground(e.clientX, e.clientY));
+  else move(e);
   canvas.setPointerCapture(e.pointerId);
   if ((phase === 'live' && current(s).batting) || phase === 'gauge') action();
 };
+modal.addEventListener('cancel', () => {
+  if (phase === 'settled' && drill >= 0) endDrill();
+});
 modal.addEventListener('click', (e) => {
   if (e.target !== modal) return;
   const rect = modal.getBoundingClientRect();
@@ -444,7 +710,7 @@ modal.addEventListener('click', (e) => {
     e.clientY < rect.top ||
     e.clientY > rect.bottom
   )
-    modal.close();
+    show('close');
 });
 refresh();
 requestAnimationFrame(tick);

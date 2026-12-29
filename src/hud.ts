@@ -81,8 +81,9 @@ export function overlay(s: Season) {
  </div>
  <div class="clubs">${scoreRow(away, g.runs[0], g.top)}${scoreRow(home, g.runs[1], !g.top)}</div>
  <div class="counts">${count('B', g.balls)}${count('S', g.strikes)}${count('O', g.outs)}</div></button>
- <div class="location">${icon('Sun', 18)}<span>${s.schedule[s.day][0].date}</span><span>${stadium}</span></div>
- <button class="sim" data-action="${g.over ? 'result' : 'auto'}">${icon(g.over ? 'Trophy' : 'FastForward', 19)}${g.over ? '試合結果' : 'オート進行'}${icon('ChevronDown', 16)}</button>
+ <div class="location"><button class="orbit" data-action="tour" aria-label="球場カメラ" title="球場カメラ">${icon('Camera', 19)}</button>${icon('Sun', 18)}<span>${s.schedule[s.day][0].date}</span><span>${stadium}</span></div>
+ <div class="simMenu"><button class="sim training" data-action="practice">${icon('Crosshair', 18)}守備・走塁練習</button>
+ <button class="sim" data-action="${g.over ? 'result' : 'auto'}">${icon(g.over ? 'Trophy' : 'FastForward', 19)}${g.over ? '試合結果' : 'オート進行'}${icon('ChevronDown', 16)}</button></div>
  <div class="helpHint">${icon(batting ? 'MousePointer2' : 'Crosshair', 16)}${batting ? 'カーソル移動' : 'コース指定'}<kbd>← ↑ ↓ →</kbd></div>`;
 }
 export function grade(value: number) {

@@ -1,0 +1,230 @@
+.inplay #console {
+  justify-content: center;
+}
+.playLabel,
+.playHelp,
+.liveNote {
+  top: 18px;
+  border-radius: 8px;
+  background: #071a37ef;
+  padding: 10px 16px;
+  box-shadow: 0 3px 6px #0003;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.playLabel {
+  left: var(--margin);
+  color: var(--gold);
+}
+.playHelp {
+  right: var(--margin);
+}
+.liveNote {
+  left: 50%;
+  transform: translateX(-50%);
+  background: #06142edb;
+}
+.liveControls {
+  width: min(94vw, 1180px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.liveControls b {
+  font-size: 20px;
+  display: block;
+  color: var(--gold);
+}
+.guide {
+  min-width: 200px;
+}
+.liveControls small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.teamGuide {
+  text-align: right;
+}
+.controlGroup {
+  width: 50%;
+  display: grid;
+  gap: 8px;
+}
+.runners,
+.liveButtons {
+  display: flex;
+  gap: 8px;
+}
+.liveButtons button,
+.runners button {
+  flex: auto;
+  border-radius: 7px;
+  background: #17345a;
+  border: 1px solid #516997;
+  padding: 0 1em;
+  min-height: 46px;
+  box-shadow: 0 3px 0 #030c21;
+}
+.runners button {
+  background: #071630;
+  min-height: 32px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.runners button.chosen {
+  background: #1359bb;
+  border-color: #76b6ff;
+}
+.runners button:disabled {
+  opacity: 0.45;
+}
+.liveButtons button[data-action='go'],
+.liveButtons button.chosen {
+  background: var(--gold);
+  color: var(--navy);
+  border-color: #ffe488;
+  box-shadow: 0 3px 0 #bd831e;
+}
+.liveButtons kbd {
+  opacity: 0.74;
+}
+.throwStatus {
+  font-size: 14px;
+  color: #c9ddfc;
+  text-align: center;
+}
+.simMenu {
+  position: absolute;
+  bottom: clamp(14px, 2.65vh, 32px);
+  right: var(--margin);
+  display: flex;
+  gap: 10px;
+}
+.simMenu .sim {
+  position: static;
+}
+.simMenu .training svg:first-child {
+  fill: none;
+  color: var(--gold);
+}
+.legacy .location:after {
+  content: '2D';
+  font-family: var(--latin);
+}
+@media (max-width: 960px), (max-height: 600px) {
+  .liveControls {
+    justify-content: center;
+  }
+  .guide {
+    display: none;
+  }
+  .controlGroup {
+    width: min(600px, 100%);
+    gap: 5px;
+  }
+  .runners,
+  .liveButtons {
+    gap: 4px;
+  }
+  .liveButtons button,
+  .runners button {
+    padding: 0 6px;
+  }
+  .liveButtons button {
+    font-size: 14px;
+  }
+  .runners button {
+    font-size: 12px;
+  }
+  .liveButtons kbd {
+    display: none;
+  }
+  .playLabel,
+  .playHelp,
+  .liveNote {
+    padding: 7px 9px;
+    font-size: 12px;
+    top: 9px;
+  }
+  .simMenu {
+    bottom: 10px;
+    gap: 6px;
+  }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .inplay #console {
+    display: flex;
+  }
+  .liveControls {
+    width: 100%;
+    padding: 0 10px;
+  }
+  .controlGroup {
+    gap: 14px;
+  }
+  .liveButtons button {
+    height: 56px;
+  }
+  .runners button {
+    min-height: 40px;
+  }
+  .liveNote {
+    top: auto;
+    bottom: 9px;
+  }
+  .simMenu {
+    width: calc(100% - 24px);
+    justify-content: space-between;
+  }
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  .runners button {
+    min-height: 24px;
+  }
+  .liveButtons button {
+    min-height: 30px;
+  }
+}
+.location button.orbit {
+  height: 100%;
+  padding-right: 0.9em;
+  border-right: 1px solid #7788a7;
+}
+.location button.orbit svg {
+  color: white;
+}
+.location button.orbit:hover svg {
+  color: var(--gold);
+}
+.legacy .orbit {
+  display: none;
+}
+.touring #console {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.touring canvas {
+  cursor: grab;
+}
+.touring canvas:active {
+  cursor: grabbing;
+}
+.tourControls {
+  width: min(95%, 620px);
+}
+@media (max-width: 390px) and (orientation: portrait) {
+  .location .orbit + svg {
+    display: none;
+  }
+}
+@media (max-width: 350px) and (orientation: portrait) {
+  .location span {
+    display: none;
+  }
+  .location button.orbit {
+    border: 0;
+    padding: 0;
+  }
+}
