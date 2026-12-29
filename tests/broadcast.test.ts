@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { Clip, delivery, contactPoint, sampleClip, reelFrame } from '../src/broadcast';
-import { broadcastCamera, chaseCamera, fieldCamera } from '../src/cameras';
+import { battingLoad, Clip, delivery, contactPoint, sampleClip, reelFrame } from '../src/broadcast';
+import { pitchingCamera, broadcastCamera, chaseCamera, fieldCamera } from '../src/cameras';
 import { createSeason, type PitchKind } from '../src/engine';
 import { LivePlay } from '../src/live';
 
@@ -79,5 +79,32 @@ test('本塁打の追尾カメラはスタンド到達まで打球をフレー�
       const point = new Vector3(b.x, b.y, b.z).project(camera);
       assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1);
     }
+  }
+});
+
+test('投球視点は縦長・横長とも投手と本塁が重ならず、コースの左右は捕手側と逆になる', () => {
+  const cam = new PerspectiveCamera();
+  for (const aspect of [0.44, 0.55, 0.68, 0.85, 1.3, 1.7, 2.3, 3.2]) {
+    pitchingCamera(cam, aspect);
+    const project = (x: number, y: number, z: number) => {
+      const p = new Vector3(x, y, z).project(cam);
+      assert.ok(
+        Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1,
+        aspect + ' ' + p.toArray(),
+      );
+      return p.x;
+    };
+    const left = project(0.36, 0.93, 0);
+    assert.ok(project(0.45, 0.25, -18.44) < project(-0.56, 2.54, -17.19));
+    assert.ok(project(-0.56, 2.54, -17.19) < left);
+    assert.ok(left < project(-0.36, 0.93, 0));
+    assert.ok(project(-0.36, 0.93, 0) < project(-1.4, 1.9, 0));
+  }
+});
+test('打者は投球前から始動し、球速によらずスイング前に踏み込む', () => {
+  for (const flight of [0.39, 0.78, 1.08, 1.49]) {
+    assert.equal(battingLoad(-0.5, flight), 0);
+    assert.ok(battingLoad(0, flight) > 0 && battingLoad(0, flight) < 1);
+    assert.equal(battingLoad(flight - 0.16, flight), 1);
   }
 });

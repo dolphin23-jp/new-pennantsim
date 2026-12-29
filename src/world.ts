@@ -16,7 +16,7 @@ import {
   type Position,
   type Shot,
 } from './broadcast';
-import { broadcastCamera } from './cameras';
+import { broadcastCamera, pitchingCamera } from './cameras';
 const pi = Math.PI;
 const moundScale = 1.26;
 const origin = {
@@ -62,6 +62,8 @@ function baseball() {
 }
 export type Tour = { subject: 'stadium' | 'batter' | 'pitcher'; angle: number; zoom: number };
 export class World {
+  private pitchCam = new T.PerspectiveCamera(10, 1, 0.12, 430);
+  pitching = false;
   private tourCam = new T.PerspectiveCamera(43, 1, 0.1, 460);
   private renderer: T.WebGLRenderer;
   private scene = new T.Scene();
@@ -74,7 +76,7 @@ export class World {
   private sun = new T.DirectionalLight(0xfff6e2, 2.15);
   private daylight = new T.Color(0x2999ed);
   private sky = new T.TextureLoader().load('./sky.png');
-  private actors = new Map<string, { model: Athlete; shade: T.Mesh }>();
+  private actors = new Map<string, { model: Athlete; shade: T.Mesh; contacts: T.Mesh[] }>();
   private used = new Set<string>();
   private shade = shadowMap();
   private pad = new T.PlaneGeometry(1, 1);
@@ -96,6 +98,9 @@ export class World {
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
     this.sky.colorSpace = T.SRGBColorSpace;
     this.sun.position.set(-22, 39, 13);
+    const rim = new T.DirectionalLight(0xdaf1ff, 0.92);
+    rim.position.set(18, 12, -32);
+    this.scene.add(rim);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1536, 1536);
     Object.assign(this.sun.shadow.camera, {
@@ -114,7 +119,7 @@ export class World {
       this.athletes,
       this.ball,
       this.sun,
-      new T.HemisphereLight(0xffffff, 0xffe3cd, 2.05),
+      new T.HemisphereLight(0xf4f8ff, 0xffe6e2, 1.73),
     );
     this.scene.fog = new T.FogExp2(0x9cd4fa, 0.002);
     // A concrete plaza surrounds the upper deck in the long-shot camera.
@@ -143,6 +148,7 @@ export class World {
     y = 0,
     height?: number,
     aimX?: number,
+    frame?: Frame,
   ) {
     const club = uniformId(team);
     const player =
@@ -161,7 +167,15 @@ export class World {
       });
       const shade = new T.Mesh(this.pad, this.shade);
       shade.rotation.x = -pi / 2;
-      pair = { model, shade };
+      const contacts =
+        role === 'pitcher' || role === 'batter' || role === 'catcher'
+          ? model.shoes.map(() => {
+              const spot = new T.Mesh(this.pad, this.shade);
+              model.add(spot);
+              return spot;
+            })
+          : [];
+      pair = { model, shade, contacts };
       this.actors.set(key, pair);
       this.athletes.add(model, shade);
     }
@@ -170,7 +184,20 @@ export class World {
     model.position.set(pos.x, y, pos.z);
     model.rotation.y = angle;
     model.scale.setScalar(scale);
-    model.pose(time, action, k, height, aimX);
+    model.pose(time, action, k, height, aimX, role === 'pitcher' ? scale : 0, frame);
+    for (let i = 0; i < pair.contacts.length; i++) {
+      const spot = pair.contacts[i],
+        shoe = model.shoes[i];
+      const { x, z } = shoe.position;
+      const radius = Math.hypot(x, z) * scale;
+      const slope = role === 'pitcher' && radius > 0.88;
+      const ground = slope ? (-(radius - 0.88) * (0.25 / 1.9)) / scale : 0;
+      const opacity = Math.max(0, 1 - Math.max(0, shoe.position.y - ground - 0.092) * 3.2);
+      spot.visible = opacity > 0.05;
+      spot.position.set(x, 0.012 + ground, z);
+      spot.rotation.set(-pi / 2 + (slope ? 0.13 : 0), 0, shoe.rotation.y, 'XYZ');
+      spot.scale.set(0.34 * opacity, 0.63 * opacity, 1);
+    }
     shade.scale.set(1.45 * scale, 0.88 * scale, 1);
     shade.position.set(pos.x, y + 0.022, pos.z);
     return model;
@@ -193,9 +220,12 @@ export class World {
     focus: XZ,
     tour?: Tour,
     shot?: Shot,
+    fromMound = false,
   ) {
     const a = w / h;
-    const idle = !live && !shot && !f.wind && !f.swing && f.hit < 0;
+    const pitching = fromMound && !live && !shot;
+    const idle = !live && !shot && !f.wind && !f.swing && f.hit < 0 && this.pitching === pitching;
+    this.pitching = pitching;
     if (
       idle &&
       !tour &&
@@ -215,6 +245,7 @@ export class World {
         ),
       );
       this.renderer.setSize(w, h, false);
+      pitchingCamera(this.pitchCam, a);
       const cam = this.batCam;
       const tight = Math.max(0, 1 - a);
       cam.aspect = a;
@@ -275,11 +306,13 @@ export class World {
         0,
         aim.y,
         aim.x,
+        f,
       );
     for (let i = 0; i < stations.length; i++) {
       if (!live && i === 1) {
         // The catcher is behind the normal batting camera framing.
-        if (tour || shot) {
+        if (tour || shot || pitching) {
+          const receiving = f.hit < 0 && !!f.reset;
           const jersey = def.batters.find((b) => b.position === '捕手')!.number;
           this.actor(
             def,
@@ -288,12 +321,13 @@ export class World {
             stations[1],
             pi,
             time,
-            f.flight >= 0 ? 'catch' : 'idle',
-            0.6 * Math.max(0, f.flight),
+            f.flight >= 0 || receiving ? 'catch' : 'idle',
+            receiving ? 0.6 + 0.4 * Math.min(1, (f.reset ?? 0) * 1.7) : 0.6 * Math.max(0, f.flight),
             1,
             0,
             aim.y,
             -aim.x,
+            f,
           );
         }
         continue;
@@ -321,12 +355,14 @@ export class World {
         i === 0 && !live ? 'pitcher' : i === 1 ? 'catcher' : 'fielder',
         p,
         angle,
-        actionClock + i * 0.158,
+        pose?.strideTime ?? actionClock + i * 0.158,
         pose?.action ?? (chasing ? 'run' : i === 0 && f.wind ? 'pitch' : 'idle'),
         pose?.k ?? f.wind,
         live ? runnersScale : i === 0 ? moundScale : shot ? 1 : 1.52,
         y,
         pose?.height,
+        undefined,
+        i === 0 ? f : undefined,
       );
       if (
         (!live && i === 0 && f.wind > 0 && f.wind < 0.7 && f.flight < 0) ||
@@ -342,7 +378,7 @@ export class World {
           'runner',
           r,
           r.angle,
-          actionClock + r.jersey! * 0.127,
+          r.strideTime ?? actionClock + r.jersey! * 0.127,
           r.action,
           r.k,
           runnersScale,
@@ -377,7 +413,13 @@ export class World {
     this.ball.visible = false;
     if (hand) {
       const p = hand.getWorldPosition(this.contact);
-      this.setBall(p.x, p.y, p.z, 0.056 * runnersScale, actionClock);
+      this.setBall(
+        p.x,
+        p.y,
+        p.z,
+        live ? 0.056 * runnersScale : shot?.clip ? 0.057 : 0.077,
+        actionClock,
+      );
     } else if (live) {
       if (live.stage === 'chase' || live.stage === 'throw')
         this.setBall(
@@ -418,7 +460,9 @@ export class World {
         ? this.tourCam
         : live
           ? this.playCam
-          : this.batCam);
+          : pitching
+            ? this.pitchCam
+            : this.batCam);
     if (!this.cache || shot) {
       this.scene.background = this.sky.image ? this.sky : this.daylight;
     }
@@ -438,6 +482,7 @@ export class World {
         tour?.zoom,
         this.size,
         this.sky.version,
+        pitching,
         live ? height : 0,
         focus.x,
         focus.z,
@@ -470,7 +515,9 @@ export class World {
     this.renderer.render(this.scene, camera);
   }
   plate(x: number, y: number, w: number, h: number) {
-    const v = new T.Vector3(x * plateX, plateY - y * plateDY, 0).project(this.batCam);
+    const v = new T.Vector3(x * plateX, plateY - y * plateDY, 0).project(
+      this.pitching ? this.pitchCam : this.batCam,
+    );
     return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2 };
   }
   projectedBall(w: number, h: number) {

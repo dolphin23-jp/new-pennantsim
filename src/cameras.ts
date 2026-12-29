@@ -129,3 +129,19 @@ export function broadcastCamera(cam: PerspectiveCamera, shot: Shot, aspect: numb
     37,
   );
 }
+
+// A centre-field lens puts the whole delivery on the left and the plate
+// to the right. Aim stays stationary from the first input through contact.
+export function pitchingCamera(cam: PerspectiveCamera, aspect: number) {
+  const narrow = Math.min(1, Math.max(0, (1.35 - aspect) / 0.68));
+  const distance = 42;
+  const height = (3.96 + 0.48 * narrow) * Math.max(1, 0.605 / aspect);
+  cam.position.set(-3.55 + 0.99 * narrow, 2.94, -distance);
+  cam.aspect = aspect;
+  cam.fov = (2 * Math.atan(height / (2 * (distance - 18.44))) * 180) / Math.PI;
+  cam.lookAt(0, 1.19, 0);
+  cam.updateProjectionMatrix();
+  cam.projectionMatrix.elements[8] = -(0.109 + 0.216 * narrow);
+  cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  cam.updateMatrixWorld();
+}

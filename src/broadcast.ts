@@ -19,6 +19,11 @@ export function contactPoint(p: Point) {
 }
 export type Position = XZ & { y: number };
 export const releaseTime = 0.7;
+// Seconds relative to release. Gather during the pitcher's leg lift, then
+// finish the stride as the pitch enters the hitting window.
+export function battingLoad(release: number, flight: number) {
+  return smooth((release + 0.4) / (0.4 + flight - 0.18));
+}
 // Relative spin deflection from the chord connecting the release and the
 // catch. The ball loses speed and the splitter breaks late in its flight.
 export function delivery(
@@ -53,6 +58,8 @@ type Motion = XZ & {
   k: number;
   height?: number;
   jersey?: number;
+  strideTime?: number;
+  stoppedAt?: number;
 };
 export type Moment = {
   at: number;
@@ -66,24 +73,27 @@ export type Moment = {
   duration?: number;
 };
 export function slideProgress(r: LivePlay['runners'][number]) {
-  if (!r.moving || (r.destination === 1 && r.start === 0 && r.progress < 1)) return 0;
+  if (!r.moving || (r.destination === 1 && r.start === 0 && r.progress <= 1)) return 0;
   return clamp01(1 - (Math.abs(r.destination - r.progress) * 27.43) / 3.6);
 }
 export function snapshot(p: LivePlay): Moment {
   const tr = p.throwTo;
   const defense = p.defense.map((f, i): Motion => {
-    const base = { x: f.x, z: f.z, angle: f.angle };
+    const base = { x: f.x, z: f.z, angle: f.running ? f.angle : Math.atan2(-f.x, -f.z) };
     const own = p.handler === i;
     if (own && tr)
-      return { ...base, action: 'throw', k: clamp01((tr.elapsed * 0.48) / throwRelease) };
+      return {
+        ...base,
+        angle: f.angle,
+        action: 'throw',
+        k: clamp01((tr.elapsed * 0.48) / throwRelease),
+      };
     const collect = own && (p.stage === 'glove' || p.done);
     const aboutToCatch =
       own && p.stage === 'chase' && dist(f, p.target) < 3 && p.flight - p.elapsed < 0.24;
     const receive = tr && tr.duration - tr.elapsed < 0.23 && dist(f, bases[tr.base]) < 1.2;
     if (collect) {
-      const sliding = p.runners.find(
-        (r) => dist(f, r.point) < 3.5 && (slideProgress(r) > 0 || (r.out && r.progress > r.start)),
-      );
+      const sliding = p.runners.find((r) => dist(f, r.point) < 3.5 && slideProgress(r) > 0);
       if (sliding)
         return {
           ...base,
@@ -105,7 +115,9 @@ export function snapshot(p: LivePlay): Moment {
           : p.fly && !p.ground && p.elapsed - p.gloveTime <= p.flight + 0.1
             ? 1.96
             : 0.13;
-      const facing = receive ? Math.atan2(tr!.from.x - f.x, tr!.from.z - f.z) : base.angle;
+      const facing = receive
+        ? Math.atan2(tr!.from.x - f.x, tr!.from.z - f.z)
+        : Math.atan2(-f.x, -f.z);
       return { ...base, angle: facing, action: 'catch', k: clamp01(0.6 - before * 2.4), height };
     }
     return { ...base, action: f.running ? 'run' : 'idle', k: 0 };
@@ -134,6 +146,22 @@ export function snapshot(p: LivePlay): Moment {
     duration: tr?.duration,
   };
 }
+// Advance each stride by distance so slower athletes take fewer steps and
+// the playback speed has no effect on the footfall positions.
+function movePose(pose: Motion, prev: Motion, dt: number, releaseIn?: number) {
+  if (pose.action === 'run' || pose.action === 'slide')
+    pose.strideTime = (prev.strideTime ?? 0) + dist(prev, pose) / 7;
+  const turn = pose.angle - prev.angle;
+  const delta = Math.atan2(Math.sin(turn), Math.cos(turn));
+  // A throw must face its destination by the frame the ball leaves the hand.
+  const weight =
+    releaseIn === undefined
+      ? clamp01((15 * dt) / Math.max(0.001, Math.abs(delta)))
+      : releaseIn <= 0
+        ? 1
+        : clamp01(dt / (dt + releaseIn));
+  pose.angle = prev.angle + weight * delta;
+}
 function blendPose(a: Motion, b: Motion, k: number): Motion {
   const turn = b.angle - a.angle;
   return {
@@ -141,6 +169,8 @@ function blendPose(a: Motion, b: Motion, k: number): Motion {
     x: mix(a.x, b.x, k),
     z: mix(a.z, b.z, k),
     angle: a.angle + k * Math.atan2(Math.sin(turn), Math.cos(turn)),
+    strideTime:
+      a.strideTime === undefined ? undefined : mix(a.strideTime, b.strideTime ?? a.strideTime, k),
     k: a.action === b.action ? mix(a.k, b.k, k) : a.k,
   };
 }
@@ -151,6 +181,7 @@ export class Clip {
   catchAt = Infinity;
   lastAction = 0;
   lastBase = 0;
+  private activeCount = 0;
 
   label = '';
   constructor(
@@ -183,7 +214,54 @@ export class Clip {
         this.lastAction = frame.at;
       }
     }
-    if (prev && frame.runners.length < prev.runners.length) this.lastAction = frame.at;
+    if (frame.runners.length < this.activeCount) this.lastAction = frame.at;
+    this.activeCount = frame.runners.length;
+    if (prev) {
+      const dt = frame.at - prev.at;
+      frame.defense.forEach((defender, i) => {
+        const old = prev.defense[i];
+        // A receiver stays turned towards the throw while securing it.
+        if (
+          p.throws &&
+          i === frame.handler &&
+          defender.action === 'catch' &&
+          defender.height === 1.28
+        )
+          defender.angle = old.angle;
+        movePose(
+          defender,
+          old,
+          dt,
+          defender.action === 'throw' ? throwRelease - frame.throwing! : undefined,
+        );
+      });
+      for (const old of prev.runners) {
+        let runner = frame.runners.find((r) => r.jersey === old.jersey);
+        // Preserve contact through the tag, including the frame on which
+        // the simulation retires the runner. Clear home for the next runner
+        // on a multi-run play, or let a safe runner get back to their feet.
+        if (old.action === 'slide' && (!runner || runner.action === 'idle')) {
+          const stoppedAt = old.stoppedAt ?? frame.at;
+          const held = frame.at - stoppedAt;
+          if (!runner && held < 0.52) {
+            const resolved = p.runners.find((r) => r.jersey === old.jersey)!;
+            runner = {
+              ...old,
+              ...resolved.point,
+              stoppedAt,
+              k: Math.max(old.k, slideProgress(resolved)),
+            };
+            frame.runners.push(runner);
+          } else if (runner && held < 0.71) {
+            runner.action = 'slide';
+            runner.stoppedAt = stoppedAt;
+            runner.k = 1 + clamp01((held - 0.25) / 0.46);
+          }
+        }
+        if (!runner) continue;
+        movePose(runner, old, dt);
+      }
+    }
     this.frames.push(frame);
     return frame;
   }
@@ -252,7 +330,7 @@ export function reelFrame({ t, clip }: Shot): Frame {
     wind,
     flight,
     speed: clip.speed,
-    ready: smooth((t + 0.62) / 0.43),
+    ready: battingLoad(t + travel, travel),
     power: false,
     swing: t < 0 ? 0.5 * clamp01(1 + t / 0.16) : 0.5 + 0.5 * clamp01(t / 0.315),
     hit: t < 0 ? -1 : t / clip.flight.duration,

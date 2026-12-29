@@ -76,6 +76,12 @@ export class View {
     return !!this.world;
   }
   moving = true;
+  fromMound = false;
+  // A positive screen movement goes towards negative field X when
+  // looking in from centre field.
+  get aimDirection() {
+    return this.fromMound && this.world ? -1 : 1;
+  }
   film(shot: Shot) {
     const w = this.width,
       h = this.height,
@@ -195,7 +201,10 @@ export class View {
     if (this.fallback) return this.fallback.locate(x, y);
     const rect = this.canvas.getBoundingClientRect(),
       z = this.zone;
-    return { x: ((x - rect.left - z.x) * 2) / z.w, y: ((y - rect.top - z.y) * 2) / z.h };
+    return {
+      x: ((x - rect.left - z.x) * 2 * this.aimDirection) / z.w,
+      y: ((y - rect.top - z.y) * 2) / z.h,
+    };
   }
   private screen(p: XZ, alt = 0) {
     const scale = this.height / this.viewport;
@@ -240,6 +249,8 @@ export class View {
       this.viewport,
       this.focus,
       camera,
+      undefined,
+      this.fromMound,
     );
     if (this.tour) return;
     if (play) {
@@ -247,7 +258,7 @@ export class View {
     } else if (this.world) {
       const center = this.world.plate(0, 0, w, h),
         edge = this.world.plate(1, 1, w, h);
-      this.zone = { ...center, w: (edge.x - center.x) * 2, h: (edge.y - center.y) * 2 };
+      this.zone = { ...center, w: Math.abs(edge.x - center.x) * 2, h: (edge.y - center.y) * 2 };
       if (!camera) this.reticle(f);
     } else this.fallback!.draw(s, f, time);
   }
@@ -276,10 +287,10 @@ export class View {
     c.lineWidth = 2.3;
     c.strokeRect(0, 0, z.w, z.h);
     c.restore();
-    const radius = z.w * (f.power ? 0.135 : 0.217);
+    const radius = this.fromMound ? Math.max(z.w * 0.22, 12) : z.w * (f.power ? 0.135 : 0.217);
     c.save();
     c.translate(aim.x, aim.y);
-    c.strokeStyle = f.power ? '#ff7c1a' : gold;
+    c.strokeStyle = f.power && !this.fromMound ? '#ff7c1a' : gold;
     c.lineWidth = 3;
     c.shadowColor = '#381c14';
     c.shadowBlur = 4;
@@ -295,7 +306,9 @@ export class View {
     c.restore();
     if (f.flight >= 0) {
       const p = this.world!.projectedBall(this.width, this.height);
-      const r = this.height * (0.005 + 0.019 * Math.pow(f.flight, 3));
+      const r =
+        this.height *
+        (this.fromMound ? 0.011 + 0.009 * (1 - f.flight) : 0.005 + 0.019 * Math.pow(f.flight, 3));
       circle(c, p.x, p.y, r, 'transparent', '#ffffffb5', 1.3);
       if (f.showTarget) {
         const target = this.world!.plate(f.target.x, f.target.y, this.width, this.height);

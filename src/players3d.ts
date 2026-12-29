@@ -1,3 +1,4 @@
+import { lettering, lookOf } from './kitArt';
 import type { Player } from './engine';
 import { clubBranding } from './data/clubs';
 import * as T from 'three';
@@ -96,73 +97,23 @@ export function shirtName(fullName: string) {
 }
 const clubs = clubBranding.map(({ code }) => code);
 
-// The shirt wraps around the top half of this atlas. Leave a white
-// swatch for the other surfaces, which use per-vertex colours.
-function lettering(team: number, jersey: number, name: string) {
-  const cvs = document.createElement('canvas');
-  cvs.width = 512;
-  cvs.height = 256;
-  const c = cvs.getContext('2d')!;
-  const blue = '#' + kit[team].toString(16).padStart(6, '0');
-  c.fillStyle = 'white';
-  c.fillRect(0, 0, 512, 256);
-  c.textAlign = 'center';
-  c.lineJoin = 'round';
-  c.fillStyle = blue;
-  for (const x of [125, 130]) c.fillRect(x, 0, 2, 126);
-  c.save();
-  c.translate(128, 67);
-  c.rotate(-0.1);
-  c.font = 'italic 900 48px Georgia, serif';
-  c.lineWidth = 6;
-  c.strokeStyle = 'white';
-  c.strokeText(clubs[team], 0, 0, 122);
-  c.fillText(clubs[team], 0, 0, 122);
-  c.restore();
-  c.font = '900 28px sans-serif';
-  c.fillText('' + jersey, 90, 101);
-  c.font = '900 18px sans-serif';
-  const step = Math.min(17, 110 / name.length);
-  for (let i = 0; i < name.length; i++) {
-    const x = step * (i - (name.length - 1) * 0.5);
-    c.save();
-    c.translate(384 + x, 33 + x * x * 0.002);
-    c.rotate(x * 0.004);
-    c.fillText(name[i], 0, 0, step * 0.94);
-    c.restore();
-  }
-  c.save();
-  c.translate(384, 114);
-  c.scale(1, 0.8);
-  c.font = '1000 100px Arial, sans-serif';
-  c.lineWidth = 11;
-  c.strokeStyle = '#0b2851';
-  c.strokeText('' + jersey, 0, 0, 105);
-  c.lineWidth = 7;
-  c.strokeStyle = 'white';
-  c.strokeText('' + jersey, 0, 0, 105);
-  c.lineWidth = 3;
-  c.strokeStyle = blue;
-  c.strokeText('' + jersey, 0, 0, 105);
-  c.fillText('' + jersey, 0, 0, 105);
-  c.restore();
-  c.fillStyle = blue;
-  c.fillRect(0, 130, 512, 126);
-  c.fillStyle = 'white';
-  c.font = 'italic 1000 70px Arial, sans-serif';
-  c.fillText(clubs[team][0], 128, 224);
-  c.font = '900 29px Arial, sans-serif';
-  c.fillText('' + jersey, 384, 234);
-  const t = new T.CanvasTexture(cvs);
-  t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
+// A shared roughness strip follows the atlas bands. Smooth helmet shells
+// catch the stadium lights, while cotton and leather scatter them.
+const kitFinish = new T.DataTexture(
+  new Uint8Array([174, 98, 98, 98, 98, 204, 204, 204, 204].flatMap((x) => [x, x, x, 255])),
+  1,
+  9,
+);
+kitFinish.needsUpdate = true;
 
 // Each ring is in its own joint's local space. Rigid weights let all
 // moving pieces share one indexed mesh, material, and draw call.
 class KitBuilder {
-  constructor(readonly distant: boolean) {}
+  constructor(
+    readonly distant: boolean,
+    readonly look: ReturnType<typeof lookOf>,
+  ) {}
+  private seams: number[][] = [];
   private pos: number[] = [];
   private uv: number[] = [];
   private col: number[] = [];
@@ -188,10 +139,14 @@ class KitBuilder {
     if (this.distant) n = label ? 12 : 6;
     const q = new T.Quaternion().setFromEuler(new T.Euler(...rot));
     const joint = this.bones.indexOf(j),
-      rgb = new T.Color(color);
+      rgb = new T.Color(color === skin ? this.look.skin : color === hair ? this.look.hair : color);
     const [first, last] = [rings[0][0], rings[rings.length - 1][0]];
     for (let r = 0; r < rings.length; r++) {
       const [y, x, z = x, cx = 0, cz = 0] = rings[r];
+      const start = this.pos.length / 3;
+      this.seams.push(
+        !x && !z ? Array.from({ length: n + 1 }, (_, i) => start + i) : [start, start + n],
+      );
       for (let k = 0; k <= n; k++) {
         const t = (k / n - 0.25) * 2 * pi,
           point = v(cx + Math.sin(t) * x, y, cz + Math.cos(t) * z).applyQuaternion(q);
@@ -199,10 +154,17 @@ class KitBuilder {
         this.pos.push(point.x + pos[0], point.y + pos[1], point.z + pos[2]);
         this.joints.push(joint, 0, 0, 0);
         this.weights.push(1, 0, 0, 0);
-        this.col.push(rgb.r, rgb.g, rgb.b);
+        // Colour in linear light. Subtle occlusion under the visor and
+        // along the hairline stays legible on devices without shadow maps.
+        let light = 1;
+        if (color === skin && rings.length >= 7 && first < 0 && last < 0.2)
+          light = 1 - 0.34 * mix(y, -0.074, 0.008) - 0.16 * mix(-y, 0.092, 0.153);
+        this.col.push(rgb.r * light, rgb.g * light, rgb.b * light);
         const fraction = (y - first) / (last - first);
-        if (label) this.uv.push(k / n, (label === 'shirt' ? 0.505 : 0.005) + 0.488 * fraction);
-        else this.uv.push(0.06, 0.82);
+        if (label) {
+          const band = label === 'shirt' ? 128 : 0;
+          this.uv.push(k / n, (32 + band + 1 + 125 * fraction) / 288);
+        } else this.uv.push(0.5, 0.05);
         if (r && k) this.idx.push(i - n - 2, i - n - 1, i, i - n - 2, i, i - 1);
       }
     }
@@ -248,13 +210,31 @@ class KitBuilder {
     geo.setAttribute('skinWeight', new T.Float32BufferAttribute(this.weights, 4));
     geo.setIndex(this.idx);
     geo.computeVertexNormals();
+    // A ring must duplicate its UV seam, and the poles are split across
+    // triangles. Average the coincident normals to remove lighting cracks.
+    const normals = geo.getAttribute('normal'),
+      sum = v(),
+      tmp = v();
+    for (const seam of this.seams) {
+      sum.set(0, 0, 0);
+      for (const i of seam) sum.add(tmp.fromBufferAttribute(normals, i));
+      if (!sum.lengthSq()) continue;
+      sum.normalize();
+      for (const i of seam) normals.setXYZ(i, sum.x, sum.y, sum.z);
+    }
     const m = new T.SkinnedMesh(
       geo,
-      new T.MeshStandardMaterial({ vertexColors: true, map: atlas, roughness: 0.7 }),
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        map: atlas,
+        roughness: 1,
+        roughnessMap: kitFinish,
+      }),
     );
     m.add(...this.bones);
     m.bind(new T.Skeleton(this.bones));
     m.castShadow = true;
+    m.receiveShadow = !this.distant;
     m.boundingSphere = new T.Sphere(v(0, 1, 0), 2.1);
     return m;
   }
@@ -272,9 +252,10 @@ function body(b: KitBuilder, team: number, batting: boolean, receiving: boolean)
     [
       [-0.145, 0],
       [-0.13, 0.116, 0.1],
-      [-0.06, 0.182, 0.144],
-      [0.042, 0.172, 0.132],
-      [0.07, 0],
+      [-0.06, 0.18, 0.144],
+      [0.026, 0.176, 0.134],
+      [0.064, 0.164, 0.126],
+      [0.084, 0],
     ],
     16,
   );
@@ -282,30 +263,67 @@ function body(b: KitBuilder, team: number, batting: boolean, receiving: boolean)
     hips,
     ink,
     [
-      [0.018, 0.181, 0.141],
-      [0.074, 0.178, 0.136],
+      [0.015, 0.174, 0.132],
+      [0.02, 0.182, 0.141],
+      [0.065, 0.18, 0.137],
+      [0.069, 0.172, 0.129],
     ],
     16,
   );
-  for (const a of [-2.6, -1.07, 1.07, 2.6]) {
-    b.rounded(
+  if (!b.distant) {
+    for (const a of [-2.55, -1.1, -0.58, 0.58, 1.1, 2.55, pi]) {
+      b.shape(
+        hips,
+        white,
+        [
+          [0.01, 0.011, 0.002],
+          [0.02, 0.012, 0.009],
+          [0.069, 0.012, 0.008],
+          [0.078, 0.011, 0],
+        ],
+        6,
+        [0.179 * Math.sin(a), 0, 0.137 * Math.cos(a)],
+        [0, a, 0],
+      );
+    }
+    // Raised metal rim around the belt clasp, separate from the tucked shirt.
+    b.shape(
       hips,
-      white,
-      [0.177 * Math.sin(a), 0.045, 0.138 * Math.cos(a)],
-      [0.016, 0.033, 0.014],
+      0xbac9d1,
+      [
+        [0.019, 0.036, 0.009],
+        [0.064, 0.036, 0.009],
+      ],
+      8,
+      [0, 0, 0.141],
+    );
+    b.shape(
+      hips,
+      ink,
+      [
+        [0.027, 0.026, 0.005],
+        [0.056, 0.026, 0.005],
+      ],
+      8,
+      [0, 0, 0.148],
     );
   }
-  b.rounded(hips, 0xbac9d1, [0, 0.046, 0.142], [0.046, 0.025, 0.009]);
+  // The hem of the shirt gathers above the belt. Keep the number area
+  // nearly flat so the atlas bends only slightly around the shoulder blades.
   b.shape(
     shirt,
     0xffffff,
     [
-      [0.05, 0.171, 0.126],
-      [0.081, 0.187, 0.14],
-      [0.15, 0.179, 0.142],
-      [0.31, 0.219, 0.154],
-      [0.421, 0.238, 0.142],
-      [0.466, 0.205, 0.126],
+      [0.05, 0.158, 0.113],
+      [0.078, 0.184, 0.14],
+      [0.097, 0.181, 0.136],
+      [0.111, 0.184, 0.14],
+      [0.137, 0.176, 0.139],
+      [0.238, 0.191, 0.148],
+      [0.325, 0.22, 0.157],
+      [0.414, 0.236, 0.146],
+      [0.459, 0.208, 0.13],
+      [0.486, 0.142, 0.105],
       [0.495, 0.105, 0.086],
       [0.502, 0],
     ],
@@ -315,84 +333,156 @@ function body(b: KitBuilder, team: number, batting: boolean, receiving: boolean)
     'shirt',
   );
   b.shape(shirt, dark, [
-    [0.483, 0.116, 0.105],
-    [0.508, 0.106, 0.094],
-    [0.523, 0.09],
+    [0.48, 0.122, 0.107],
+    [0.51, 0.101, 0.095],
+    [0.524, 0.092],
     [0.525, 0],
+  ]);
+  b.shape(shirt, blue, [
+    [0.482, 0.129, 0.11],
+    [0.495, 0.119, 0.105],
   ]);
   b.shape(shirt, skin, [
     [0.509, 0.083],
     [0.645, 0.087],
   ]);
-  // Jaw, face and nape.
+  // The jaw, temples and bridge share the same head-local frame. The
+  // skull stays separate from the neck so the gaze can follow a pitch.
+  const jaw = b.look.jaw;
+  const eyes = b.distant ? undefined : b.bone();
   b.shape(
     head,
     skin,
     [
-      [-0.159, 0, 0.01, 0, 0.085],
-      [-0.136, 0.084, 0.092, 0, 0.042],
-      [-0.076, 0.122, 0.125, 0, 0.023],
-      [0.038, 0.134, 0.143],
-      [0.118, 0.099, 0.1],
-      [0.141, 0],
+      [-0.16, 0, 0.004, 0, 0.081],
+      [-0.15, 0.046 * jaw, 0.049, 0, 0.074],
+      [-0.128, 0.082 * jaw, 0.088, 0, 0.047],
+      [-0.085, 0.117 * jaw, 0.126, 0, 0.018],
+      [-0.06, 0.126, 0.146, 0, 0.002],
+      [-0.029, 0.132, 0.145, 0, 0.001],
+      [0.014, 0.133, 0.15],
+      [0.086, 0.126, 0.134],
+      [0.148, 0],
     ],
-    16,
+    24,
   );
-  b.rounded(head, hair, [0, 0.01, -0.057], [0.141, 0.159, 0.13]);
-  for (const s of [-1, 1]) {
-    b.rounded(head, hair, [s * 0.106, -0.028, -0.027], [0.039, 0.079, 0.06]);
-    b.rounded(head, skin, [s * 0.132, -0.048, 0.004], [0.024, 0.037, 0.026]);
-    b.rounded(
-      head,
-      white,
-      [s * 0.059, -0.048, 0.137],
-      [0.033, 0.019, 0.008],
-      [0, s * 0.47, s * 0.19],
-    );
-    b.rounded(head, ink, [s * 0.053, -0.046, 0.145], [0.014, 0.019, 0.005], [0, s * 0.46, 0]);
-    b.rounded(
-      head,
-      hair,
-      [s * 0.057, -0.019, 0.14],
-      [0.044, 0.008, 0.009],
-      [0, s * 0.47, s * 0.24],
-    );
-  }
-  b.rounded(head, 0xe98856, [0, -0.071, 0.151], [0.014, 0.016, 0.018]);
-  b.rounded(head, 0x893931, [0, -0.098, 0.14], [0.029, 0.004, 0.006]);
-  if (b.distant) {
-    // Keep eyes visible during a close play even on the lighter infield rig.
-    for (const side of [-1, 1])
+  b.shape(
+    head,
+    hair,
+    [
+      [-0.15, 0, 0.009, 0, -0.087],
+      [-0.132, 0.073, 0.062, 0, -0.09],
+      [-0.075, 0.131, 0.105, 0, -0.068],
+      [0.009, 0.14, 0.129, 0, -0.046],
+      [0.047, 0.131, 0.135, 0, -0.041],
+      [0.08, 0],
+    ],
+    20,
+  );
+  for (const side of [-1, 1]) {
+    b.rounded(head, hair, [side * 0.115, -0.017, -0.009], [0.026, 0.079, 0.067], [0.24, 0, 0]);
+    b.rounded(head, skin, [side * 0.132, -0.055, 0.002], [0.023, 0.038, 0.026]);
+    b.rounded(head, 0xc47250, [side * 0.149, -0.054, 0.004], [0.008, 0.022, 0.014]);
+    if (eyes) {
+      const angle = side * 0.398;
+      b.rounded(
+        head,
+        hair,
+        [side * 0.059, -0.015, 0.135],
+        [0.042, 0.008, 0.009],
+        [0, angle, side * b.look.brow],
+      );
+      // Sclera, upper eyelid, iris and a small catchlight. All four
+      // close together in a blink, with the brow anchored to the face.
+      b.rounded(
+        eyes,
+        white,
+        [side * 0.056, 0, 0.138],
+        [0.035, 0.016, 0.009],
+        [0, angle, 0.14 * side],
+        12,
+      );
+      b.rounded(
+        eyes,
+        hair,
+        [side * 0.057, 0.012, 0.141],
+        [0.036, 0.0045, 0.006],
+        [0, angle, side * 0.145],
+      );
+      b.rounded(
+        eyes,
+        0x542f27,
+        [side * 0.052, 0, 0.148],
+        [0.016, 0.0165, 0.005],
+        [0, angle, 0],
+        12,
+      );
+      b.rounded(eyes, ink, [side * 0.051, 0.003, 0.151], [0.011, 0.013, 0.004], [0, angle, 0]);
+      b.rounded(
+        eyes,
+        0xffffff,
+        [side * 0.051 - 0.004, 0.008, 0.155],
+        [0.0037, 0.0037, 0.0037],
+        [0, 0, 0],
+        6,
+      );
+      if (b.look.paint)
+        b.rounded(
+          head,
+          0x382e34,
+          [side * 0.065, -0.072, 0.128],
+          [0.029, 0.0055, 0.0055],
+          [0, side * 0.55, side * 0.03],
+          8,
+        );
+    } else {
       b.shape(
         head,
         ink,
         [
-          [-0.027, 0],
-          [0, 0.016, 0.016],
-          [0.026, 0],
+          [-0.016, 0],
+          [0, 0.015, 0.008],
+          [0.018, 0],
         ],
         6,
-        [side * 0.051, -0.038, 0.133],
-        [0, side * 0.425, side * 0.25],
+        [side * 0.052, -0.043, 0.137],
+        [0, side * 0.44, 0],
       );
+    }
   }
+  b.shape(
+    head,
+    skin,
+    [
+      [-0.083, 0, 0, 0, 0.148],
+      [-0.079, 0.015, 0.011, 0, 0.147],
+      [-0.07, 0.013, 0.016, 0, 0.149],
+      [-0.058, 0.01, 0.012, 0, 0.144],
+      [-0.031, 0, 0, 0, 0.142],
+    ],
+    10,
+  );
+  b.rounded(head, 0x823e36, [0, -0.104, 0.141], [0.028, 0.0037, 0.006]);
+  b.rounded(head, 0xc36752, [0, -0.11, 0.138], [0.018, 0.0034, 0.004]);
   if (receiving) {
     catcherGear(b, shirt, head, blue);
-    return { shirt, head, hips };
+    return { shirt, head, hips, eyes };
   }
-  const radius = batting ? 0.171 : 0.156;
+  const radius = batting ? 0.166 : 0.153;
   b.shape(
     head,
     0xffffff,
     [
-      [0.005, radius, 0.191],
-      [0.088, radius, 0.184],
-      [0.143, radius * 0.86, 0.164],
-      [0.188, radius * 0.61, 0.119],
-      [0.212, 0],
+      [0.003, radius, 0.195],
+      [0.055, radius, 0.192],
+      [0.104, radius * 0.972, 0.18],
+      [0.146, radius * 0.85, 0.155],
+      [0.178, radius * 0.652, 0.129],
+      [0.201, radius * 0.39, 0.082],
+      [0.21, 0],
     ],
-    20,
-    [0, 0, -0.012],
+    32,
+    [0, 0, -0.011],
     [0, 0, 0],
     'cap',
   );
@@ -400,32 +490,90 @@ function body(b: KitBuilder, team: number, batting: boolean, receiving: boolean)
     head,
     dark,
     [
-      [-0.009, radius, 0.193],
-      [0.007, radius + 0.001, 0.193],
+      [-0.012, radius - 0.006, 0.192],
+      [0, radius + 0.001, 0.197],
+      [0.006, radius + 0.001, 0.196],
     ],
-    20,
-    [0, 0, -0.012],
+    28,
+    [0, 0, -0.011],
   );
-  b.rounded(head, blue, [0, 0.211, -0.022], [0.016, 0.01, 0.016]);
-  b.rounded(head, dark, [0, 0.012, 0.157], [0.152, 0.014, 0.143], [0.13, 0, 0], 16);
-  b.rounded(head, blue, [0, 0.019, 0.157], [0.153, 0.013, 0.144], [0.13, 0, 0], 16);
+  // Slightly arched bill with a contrasting dark underside and stitched edge.
+  const bill: P = [0, 0.013, 0.161];
+  for (const [color, d] of [
+    [dark, -0.006],
+    [blue, 0.002],
+  ] as const) {
+    b.shape(
+      head,
+      color,
+      [
+        [-0.01, 0],
+        [-0.009, 0.129, 0.126],
+        [-0.004, 0.151, 0.14],
+        [0.004, 0.151, 0.14],
+        [0.008, 0.132, 0.123],
+        [0.012, 0],
+      ],
+      24,
+      [bill[0], bill[1] + d, bill[2]],
+      [0.152, 0, 0],
+    );
+  }
+  if (!batting) b.rounded(head, blue, [0, 0.208, -0.014], [0.016, 0.009, 0.016]);
   if (batting) {
-    for (const s of [-1, 1]) {
-      b.rounded(head, blue, [s * 0.138, -0.028, 0.005], [0.043, 0.081, 0.072]);
-      b.rounded(head, dark, [s * 0.18, -0.05, 0.01], [0.006, 0.015, 0.015]);
-      b.rounded(head, blue, [s * 0.108, -0.006, -0.082], [0.057, 0.049, 0.089]);
-      for (let i = 0; i < 3; i++)
-        b.rounded(
-          head,
-          dark,
-          [s * 0.148, 0.121, -0.02 - i * 0.035],
-          [0.009, 0.008, 0.016],
-          [0.1, 0, 0],
-          6,
-        );
+    b.shape(
+      head,
+      blue,
+      [
+        [-0.094, 0.053, 0.024, 0, -0.14],
+        [-0.079, 0.107, 0.058, 0, -0.117],
+        [-0.052, 0.144, 0.104, 0, -0.077],
+        [0.004, 0.162, 0.148, 0, -0.038],
+        [0.04, 0],
+      ],
+      24,
+    );
+    for (const side of [-1, 1]) {
+      // Recessed ear cover with a raised rim and an inset sound port.
+      b.shape(
+        head,
+        blue,
+        [
+          [-0.012, 0.058, 0.069],
+          [0, 0.067, 0.081],
+          [0.018, 0.062, 0.073],
+          [0.024, 0.051, 0.061],
+          [0.029, 0],
+        ],
+        18,
+        [side * 0.146, -0.04, 0.013],
+        [0, 0, (-side * pi) / 2],
+      );
+      b.rounded(head, dark, [side * 0.175, -0.05, 0.013], [0.005, 0.023, 0.023], [0, 0, 0], 14);
+      b.rounded(head, ink, [side * 0.179, -0.05, 0.013], [0.004, 0.015, 0.015], [0, 0, 0], 14);
+    }
+    if (!b.distant) {
+      // The cheek guard covers the side facing the mound.
+      b.rounded(
+        head,
+        dark,
+        [0.141, -0.108, 0.078],
+        [0.021, 0.036, 0.109],
+        [0.53, -0.285, 0.012],
+        14,
+      );
+      b.rounded(
+        head,
+        blue,
+        [0.154, -0.099, 0.083],
+        [0.016, 0.029, 0.114],
+        [0.53, -0.28, 0.012],
+        14,
+      );
+      b.rounded(head, ink, [0.175, -0.074, 0.045], [0.006, 0.009, 0.009]);
     }
   }
-  return { shirt, head, hips };
+  return { shirt, head, hips, eyes };
 }
 // The mask, padded bib and knee guards are skinned into the same draw call.
 function catcherGear(b: KitBuilder, shirt: T.Bone, head: T.Bone, teamColor: number) {
@@ -471,6 +619,24 @@ function catcherGear(b: KitBuilder, shirt: T.Bone, head: T.Bone, teamColor: numb
     );
     b.rounded(head, navy, [side * 0.139, -0.039, 0], [0.052, 0.098, 0.117]);
     b.rounded(head, teamColor, [side * 0.179, -0.037, 0], [0.011, 0.053, 0.058]);
+  }
+  for (const s of [-1, 1]) {
+    b.rounded(
+      shirt,
+      piping,
+      [s * 0.129, 0.249, 0.196],
+      [0.016, 0.166, 0.02],
+      [0, 0, -s * 0.198],
+      7,
+    );
+    b.rounded(
+      shirt,
+      teamColor,
+      [s * 0.095, 0.382, 0.211],
+      [0.044, 0.009, 0.016],
+      [0, 0, s * 0.188],
+      6,
+    );
   }
   b.shape(
     head,
@@ -526,157 +692,380 @@ function limb(b: KitBuilder, team: number, side: number, offense: boolean) {
     shin = b.bone(),
     shoe = b.bone();
   // Each long bone runs from y=0 to 1, to be scaled to the posed length.
-  b.shape(upper, white, [
-    [-0.245, 0],
-    [-0.206, 0.062],
-    [-0.04, 0.1],
-    [0.21, 0.098],
-    [0.53, 0.09],
-    [0.62, 0.093],
-    [0.628, 0],
-  ]);
-  b.shape(upper, blue, [
-    [0.456, 0.094],
-    [0.525, 0.094],
-  ]);
-  b.shape(upper, dark, [
-    [0.556, 0.094],
-    [0.59, 0.094],
-  ]);
-  b.shape(upper, dark, [
-    [0.59, 0.081],
-    [0.88, 0.069],
-    [1.08, 0.062],
-    [1.19, 0],
-  ]);
-  b.shape(fore, dark, [
-    [-0.16, 0],
-    [-0.11, 0.06],
-    [0.22, 0.07],
-    [0.63, 0.053],
-    [0.87, 0.046],
-    [0.88, 0],
-  ]);
-  b.shape(fore, blue, [
-    [0.64, 0.055],
-    [0.87, 0.052],
-  ]);
-  b.shape(fore, white, [
-    [0.746, 0.055],
-    [0.79, 0.055],
-  ]);
-  if (offense || side < 0) {
-    b.rounded(hand, offense ? white : skin, [0, 0, 0], [0.06, 0.066, 0.06]);
-    b.rounded(hand, offense ? blue : skin, [0.026, -0.01, 0.02], [0.044, 0.035, 0.04]);
-    if (offense)
-      for (let i = -1; i < 2; i++)
-        b.rounded(hand, 0xa4bfef, [-0.029, i * 0.023, 0], [0.035, 0.012, 0.032]);
+  if (b.distant) {
+    b.shape(upper, white, [
+      [-0.26, 0],
+      [-0.1, 0.1],
+      [0.58, 0.095],
+      [0.62, 0],
+    ]);
+    b.shape(upper, blue, [
+      [0.415, 0.099],
+      [0.538, 0.098],
+    ]);
+    b.shape(upper, dark, [
+      [0.59, 0.076],
+      [1.06, 0.065],
+      [1.19, 0],
+    ]);
+    b.shape(fore, dark, [
+      [-0.16, 0],
+      [0.06, 0.072],
+      [1, 0.05],
+    ]);
+    b.shape(fore, blue, [
+      [0.656, 0.06],
+      [0.876, 0.055],
+    ]);
   } else {
-    b.rounded(hand, 0x6a301b, [0, 0, 0], [0.125, 0.129, 0.078]);
-    b.rounded(hand, 0xb65624, [0, 0.023, 0.026], [0.128, 0.142, 0.074]);
-    for (let i = -2; i <= 2; i++) {
-      const x = i * 0.047;
+    b.shape(upper, white, [
+      [-0.269, 0],
+      [-0.219, 0.067],
+      [-0.113, 0.095],
+      [0.046, 0.106],
+      [0.236, 0.098],
+      [0.41, 0.091],
+      [0.58, 0.091],
+      [0.617, 0.094],
+      [0.622, 0],
+    ]);
+    b.shape(upper, blue, [
+      [0.439, 0.093],
+      [0.527, 0.093],
+    ]);
+    b.shape(upper, dark, [
+      [0.561, 0.094],
+      [0.601, 0.095],
+    ]);
+    b.shape(upper, dark, [
+      [0.595, 0.076],
+      [0.705, 0.081],
+      [0.91, 0.067],
+      [1.085, 0.062],
+      [1.176, 0.045],
+      [1.211, 0],
+    ]);
+    b.shape(fore, dark, [
+      [-0.174, 0],
+      [-0.11, 0.06],
+      [0.09, 0.07],
+      [0.271, 0.071],
+      [0.652, 0.052],
+      [0.887, 0.046],
+      [0.91, 0],
+    ]);
+    b.shape(fore, blue, [
+      [0.646, 0.054],
+      [0.677, 0.057],
+      [0.893, 0.052],
+    ]);
+    b.shape(fore, white, [
+      [0.702, 0.057],
+      [0.744, 0.057],
+    ]);
+    b.shape(fore, offense ? white : skin, [
+      [0.84, 0.046],
+      [1.01, 0.047],
+    ]);
+  }
+  if (offense || side < 0) {
+    // The fingers wrap around the bat's local Y axis. The top and bottom
+    // hands face opposite ways, even when the wrists roll over.
+    const pad = offense ? white : skin;
+    // The throwing hand bone locates the ball centre at release. Keep
+    // the palm behind that point so the white ball stays visible.
+    b.rounded(hand, pad, [0, 0, offense ? 0 : -0.032], [0.055, 0.061, offense ? 0.056 : 0.037]);
+    if (!b.distant) {
       b.rounded(
         hand,
-        0x7c3619,
-        [x, 0.09, 0.025],
-        [0.031, 0.102 - Math.abs(i) * 0.015, 0.055],
-        [0.2, 0, -x * 3],
-        8,
+        pad,
+        [-side * 0.037, 0.012, 0.03],
+        [0.027, 0.038, 0.025],
+        [0, 0, -side * 0.6],
+        7,
       );
-      b.rounded(hand, 0xfab64b, [x, 0.122, 0.086], [0.022, 0.006, 0.006], [0, 0, -x * 3], 6);
+      if (offense) {
+        b.rounded(hand, blue, [side * 0.045, 0, 0], [0.019, 0.048, 0.043], [0, 0, 0], 8);
+        b.rounded(hand, dark, [-side * 0.034, 0, -0.01], [0.026, 0.048, 0.038], [0, 0, 0], 6);
+      }
+      for (let i = 0; i < 4; i++)
+        b.rounded(
+          hand,
+          pad,
+          [-side * 0.039, i * 0.022 - 0.033, -0.014],
+          [0.025, 0.012, 0.037],
+          [0, 0, 0],
+          6,
+        );
     }
-    b.rounded(hand, 0x52211b, [0, 0.018, 0.097], [0.093, 0.082, 0.028]);
+  } else {
+    gloveLeather(b, hand);
   }
-  b.shape(thigh, white, [
-    [-0.23, 0],
-    [-0.14, 0.103, 0.125],
-    [0.04, 0.116, 0.128],
-    [0.33, 0.113, 0.117],
-    [0.79, 0.085, 0.093],
-    [0.88, 0.093, 0.099],
-    [0.97, 0.088],
-    [1.05, 0.08],
-    [1.15, 0],
-  ]);
-  b.shape(shin, white, [
-    [-0.12, 0],
-    [-0.05, 0.083],
-    [0.12, 0.092],
-    [0.19, 0.075],
-    [0.27, 0.078],
-    [0.32, 0.065],
-    [0.34, 0],
-  ]);
+
+  if (b.distant) {
+    b.shape(thigh, white, [
+      [-0.23, 0],
+      [0.04, 0.117, 0.13],
+      [0.87, 0.093],
+      [1.06, 0.081],
+      [1.16, 0],
+    ]);
+    b.shape(shin, white, [
+      [-0.13, 0],
+      [0.06, 0.093],
+      [0.31, 0.078],
+      [0.35, 0],
+    ]);
+  } else {
+    const pants: Ring[] = [
+      [-0.23, 0],
+      [-0.14, 0.103, 0.125],
+      [0.04, 0.116, 0.128],
+      [0.33, 0.113, 0.117],
+      [0.68, 0.091, 0.098],
+      [0.768, 0.087, 0.094],
+      [0.803, 0.092, 0.096],
+      [0.861, 0.084, 0.092],
+      [0.905, 0.089, 0.096],
+      [0.977, 0.084, 0.091],
+      [1.064, 0.078],
+      [1.137, 0.055],
+      [1.17, 0],
+    ];
+    b.shape(thigh, white, pants);
+    // Trace the actual taper and folds of the pants with a lateral seam.
+    b.shape(
+      thigh,
+      blue,
+      pants.slice(1, -3).map(([y, r]) => [y, 0.005, 0.011, side * r]),
+      6,
+    );
+    b.shape(shin, white, [
+      [-0.165, 0],
+      [-0.092, 0.072],
+      [0.01, 0.078],
+      [0.105, 0.088],
+      [0.174, 0.076],
+      [0.206, 0.081],
+      [0.252, 0.074],
+      [0.296, 0.079],
+      [0.336, 0.07],
+      [0.35, 0],
+    ]);
+  }
   b.shape(shin, dark, [
-    [0.27, 0.071],
+    [0.29, 0.071],
     [0.466, 0.073],
-    [0.84, 0.052],
-    [1.04, 0.048],
+    [0.565, 0.069],
+    [0.84, 0.049],
+    [1.04, 0.046],
   ]);
   b.shape(shin, blue, [
-    [0.35, 0.076],
-    [0.56, 0.072],
+    [0.36, 0.075],
+    [0.552, 0.072],
   ]);
   b.shape(shin, white, [
-    [0.39, 0.077],
-    [0.436, 0.077],
+    [0.387, 0.076],
+    [0.436, 0.076],
   ]);
   b.shape(shin, white, [
-    [0.47, 0.076],
-    [0.5, 0.076],
+    [0.478, 0.075],
+    [0.509, 0.075],
   ]);
+  // The stud tips touch the ground at the rig's planted ankle height.
   b.shape(shoe, ink, [
-    [-0.092, 0],
-    [-0.089, 0.081, 0.158, 0, 0.051],
-    [-0.064, 0.083, 0.16, 0, 0.052],
+    [b.distant ? -0.092 : -0.079, 0],
+    [-0.077, 0.073, 0.157, 0, 0.051],
+    [-0.06, 0.078, 0.161, 0, 0.052],
   ]);
   b.shape(shoe, white, [
-    [-0.068, 0.084, 0.16, 0, 0.052],
-    [-0.049, 0.084, 0.159, 0, 0.051],
+    [-0.06, 0.078, 0.161, 0, 0.052],
+    [-0.047, 0.078, 0.162, 0, 0.052],
   ]);
   b.shape(shoe, blue, [
-    [-0.049, 0.083, 0.16, 0, 0.051],
-    [-0.013, 0.079, 0.151, 0, 0.05],
-    [0.034, 0.069, 0.096, 0, 0.006],
-    [0.049, 0.057, 0.063],
-    [0.05, 0],
+    [-0.047, 0.078, 0.162, 0, 0.052],
+    [-0.023, 0.078, 0.158, 0, 0.052],
+    [-0.005, 0.076, 0.149, 0, 0.051],
+    [0.009, 0.071, 0.112, 0, 0.018],
+    [0.041, 0.063, 0.083, 0, -0.002],
+    [0.055, 0.057, 0.07, 0, -0.006],
+    [0.057, 0],
   ]);
-  b.rounded(shoe, white, [side * 0.074, -0.026, 0.05], [0.009, 0.017, 0.063], [0.29, 0, 0]);
-  for (let i = 0; i < 3; i++)
-    b.rounded(shoe, white, [0, 0.041 - i * 0.012, 0.061 + i * 0.025], [0.036, 0.006, 0.011]);
+  if (!b.distant) {
+    for (const s of [-1, 1]) {
+      for (const z of [-0.05, 0.105, 0.158])
+        b.shape(
+          shoe,
+          0x363f58,
+          [
+            [-0.092, 0],
+            [-0.092, 0.01],
+            [-0.075, 0.014],
+          ],
+          5,
+          [s * 0.035, 0, z],
+        );
+      b.rounded(shoe, white, [s * 0.071, -0.022, 0.047], [0.009, 0.012, 0.065], [0.234, 0, 0], 6);
+    }
+    b.rounded(shoe, dark, [0, 0.019, 0.093], [0.041, 0.012, 0.056], [0.49, 0, 0], 8);
+    for (let i = 0; i < 3; i++)
+      b.rounded(
+        shoe,
+        white,
+        [0, 0.046 - i * 0.012, 0.064 + i * 0.022],
+        [0.036, 0.005, 0.007],
+        [0, 0, 0],
+        6,
+      );
+    b.shape(
+      shoe,
+      dark,
+      [
+        [-0.045, 0.045, 0.018, 0, -0.096],
+        [0.004, 0.039, 0.016, 0, -0.089],
+        [0.049, 0.029, 0.013, 0, -0.067],
+      ],
+      8,
+    );
+  }
   return { upper, fore, hand, thigh, shin, shoe };
 }
+
+// Turn the profile toward the incoming ball. The lip curls back inwards
+// to form a recessed pocket between the padded thumb and finger stalls.
+function gloveLeather(b: KitBuilder, hand: T.Bone) {
+  const leather = 0xa54d23,
+    binding = 0x562619,
+    lace = 0xe29b51;
+  const front: P = [pi / 2, 0, 0];
+  b.shape(
+    hand,
+    leather,
+    [
+      [-0.084, 0],
+      [-0.067, 0.099, 0.107],
+      [-0.016, 0.126, 0.131],
+      [0.032, 0.123, 0.129],
+      [0.061, 0.114, 0.104, -0.006, -0.004],
+      [0.069, 0.101, 0.092, -0.011, -0.006],
+      [0.068, 0.086, 0.073, -0.008, -0.009],
+    ],
+    14,
+    [0, 0, 0],
+    front,
+  );
+  b.shape(
+    hand,
+    binding,
+    [
+      [0.068, 0.086, 0.073, -0.008, -0.009],
+      [0.053, 0.067, 0.052, -0.004],
+      [0.046, 0.049, 0.039],
+      [0.045, 0],
+    ],
+    14,
+    [0, 0, 0],
+    front,
+  );
+  b.rounded(hand, 0x893e21, [-0.112, 0.025, 0.046], [0.042, 0.102, 0.048], [0.26, 0, 0.3], 8);
+  for (let i = 0; i < 4; i++) {
+    const x = i * 0.043 - 0.016;
+    const length = 0.084 - 0.01 * i;
+    b.rounded(
+      hand,
+      i % 2 ? 0x8c3c1a : 0x9a471f,
+      [x, 0.117, 0.017],
+      [0.03, length, 0.049],
+      [0.48, 0, -x * 3],
+      8,
+    );
+    if (!b.distant)
+      b.rounded(
+        hand,
+        lace,
+        [x * 1.12, 0.101 + length * 0.54, 0.076],
+        [0.019, 0.006, 0.006],
+        [0, 0, -x * 3],
+        6,
+      );
+  }
+  if (b.distant) return;
+  // A curved leather welt follows the heel instead of closing the pocket.
+  for (let i = 0; i < 6; i++) {
+    const a = -0.56 + i * 0.448;
+    b.rounded(
+      hand,
+      i % 2 ? 0xcd8951 : lace,
+      [0.1 * Math.cos(a) - 0.006, -0.093 * Math.sin(a), 0.067],
+      [0.006, 0.018, 0.008],
+      [0, 0, -a - 0.49],
+      5,
+    );
+  }
+  // Open web bridging the thumb and index finger.
+  for (let i = 0; i < 3; i++)
+    b.rounded(
+      hand,
+      binding,
+      [-0.073, 0.078 + 0.03 * i, 0.046],
+      [0.065, 0.011, 0.018],
+      [0, 0, 0.48],
+      6,
+    );
+  b.rounded(hand, lace, [-0.082, 0.108, 0.061], [0.009, 0.052, 0.008], [0, 0, 0.48], 6);
+  b.rounded(hand, binding, [0, -0.108, 0.044], [0.087, 0.026, 0.031], [0, 0, 0], 8);
+}
+
 function makeBat(b: KitBuilder) {
   const bat = b.bone();
-  b.shape(bat, 0xd28436, [
-    [-0.113, 0],
-    [-0.112, 0.026],
-    [-0.102, 0.026],
-    [-0.09, 0.016],
-    [0.23, 0.017],
-    [0.53, 0.037],
-    [0.785, 0.04],
-    [0.8, 0.035],
-    [0.802, 0],
+  // Separate adjoining rings avoid shimmering where the tape and wood meet.
+  const maple = 0xffc171;
+  b.shape(bat, 0x78442a, [
+    [-0.114, 0],
+    [-0.113, 0.026],
+    [-0.109, 0.029],
+    [-0.1, 0.029],
+    [-0.091, 0.017],
   ]);
   b.shape(bat, ink, [
-    [-0.09, 0.017],
-    [0.158, 0.018],
+    [-0.091, 0.017],
+    [0.13, 0.016],
+    [0.166, 0.018],
   ]);
-  b.shape(bat, 0xffc562, [
-    [0.17, 0.018],
-    [0.538, 0.038],
-    [0.784, 0.041],
-    [0.794, 0.038],
+  b.shape(bat, 0x9c6339, [
+    [0.166, 0.018],
+    [0.18, 0.017],
   ]);
-  b.shape(bat, 0x5b3618, [
-    [0.48, 0.035],
-    [0.495, 0.036],
+  b.shape(bat, maple, [
+    [0.18, 0.017],
+    [0.236, 0.018],
+    [0.365, 0.023],
+    [0.472, 0.031],
   ]);
-  b.shape(bat, 0x5b3618, [
-    [0.514, 0.037],
-    [0.57, 0.039],
+  b.shape(bat, 0x683920, [
+    [0.472, 0.031],
+    [0.48, 0.0316],
+  ]);
+  b.shape(bat, maple, [
+    [0.48, 0.0316],
+    [0.495, 0.0326],
+  ]);
+  b.shape(bat, 0x683920, [
+    [0.495, 0.0326],
+    [0.531, 0.035],
+  ]);
+  b.shape(bat, maple, [
+    [0.531, 0.035],
+    [0.581, 0.037],
+    [0.775, 0.037],
+    [0.792, 0.036],
+    [0.799, 0.033],
+    [0.8, 0.024],
+  ]);
+  b.shape(bat, 0xba7d46, [
+    [0.8, 0.024],
+    [0.786, 0.018],
+    [0.78, 0],
   ]);
   return bat;
 }
@@ -739,17 +1128,23 @@ function track(p: number, keys: Key[]) {
 // Model space at pitch progress .7, used by the ball after it leaves the hand.
 export const pitchRelease = [-0.43, 1.81, 0.99] as const;
 
+// Ankle Z, height and toe pitch. The extra key on either side keeps the
+// stance velocity continuous across the wrap. During stance the ankle
+// travels back 3.2 m per cycle, cancelling the runner's forward motion.
 const stepCycle: Key[] = [
-  // fore-aft position, ankle height, toe pitch
-  [0, 0.29, 0.092, 0],
-  [0.13, -0.1, 0.092, 0],
-  [0.22, -0.39, 0.17, 0.47],
-  [0.34, -0.585, 0.389, 1.09],
-  [0.47, -0.44, 0.58, 1.38],
-  [0.62, -0.086, 0.508, 0.84],
-  [0.76, 0.25, 0.378, 0.38],
-  [0.91, 0.418, 0.191, 0.035],
-  [1, 0.29, 0.092, 0],
+  [-0.054, 0.387, 0.143, -0.076],
+  [0, 0.25, 0.092, 0],
+  [0.073, 0.0164, 0.092, 0],
+  [0.136, -0.1852, 0.096, 0.018],
+  [0.206, -0.4092, 0.192, 0.52],
+  [0.31, -0.595, 0.369, 1.16],
+  [0.44, -0.503, 0.617, 1.36],
+  [0.605, -0.097, 0.526, 0.89],
+  [0.757, 0.294, 0.393, 0.27],
+  [0.865, 0.458, 0.233, -0.018],
+  [0.946, 0.387, 0.143, -0.076],
+  [1, 0.25, 0.092, 0],
+  [1.073, 0.0164, 0.092, 0],
 ];
 
 export class Athlete extends T.Group {
@@ -758,7 +1153,9 @@ export class Athlete extends T.Group {
   private limbs: ReturnType<typeof limb>[];
   readonly bat?: T.Bone;
   readonly throwHand: T.Bone;
+  readonly shoes: readonly T.Bone[];
   private readonly cadence: number;
+  private readonly physique: ReturnType<typeof lookOf>;
   constructor(
     teamId: number,
     player: Player | number,
@@ -767,12 +1164,19 @@ export class Athlete extends T.Group {
   ) {
     super();
     const jersey = typeof player === 'number' ? player : player.number;
+    this.physique = lookOf(player);
+    const distant = role === 'fielder' || role === 'runner';
+    const helmet = role === 'runner' || role === 'batter';
     atlas ??= lettering(
       teamId,
       jersey,
       typeof player === 'number' ? clubs[teamId] : shirtName(player.name),
+      kit[teamId],
+      shade[teamId],
+      distant,
+      helmet,
     );
-    const b = new KitBuilder(role === 'fielder' || role === 'runner'),
+    const b = new KitBuilder(distant, this.physique),
       o = role === 'runner' || role === 'batter';
     this.body = body(b, teamId, o, role === 'catcher');
     this.limbs = [limb(b, teamId, -1, o), limb(b, teamId, 1, o)];
@@ -798,11 +1202,27 @@ export class Athlete extends T.Group {
         ]);
       }
     }
+    this.shoes = this.limbs.map((l) => l.shoe);
     this.throwHand = this.limbs[0].hand;
     this.cadence = ((teamId * 13 + jersey * 7) % 19) / 19;
     if (role === 'batter') this.bat = makeBat(b);
     this.skin = b.build(atlas);
     this.add(this.skin);
+    const { head, eyes, hips, shirt } = this.body;
+    if (eyes) {
+      head.add(eyes);
+      eyes.position.y = -0.044;
+    }
+    const width = this.physique.width;
+    head.scale.set(0.892, 0.924, 0.89);
+    shirt.scale.set(width, 1, 1 + (width - 1) * 0.82);
+    hips.scale.set(1 + (width - 1) * 0.74, 1, 1 + (width - 1) * 0.67);
+    for (const { upper, fore, thigh, shin } of this.limbs) {
+      upper.scale.x = upper.scale.z = width;
+      fore.scale.x = fore.scale.z = 1 + (width - 1) * 0.82;
+      thigh.scale.x = thigh.scale.z = 1 + (width - 1) * 0.7;
+      shin.scale.x = shin.scale.z = 1 + (width - 1) * 0.42;
+    }
     this.pose(0, 'idle', 0);
   }
   dispose() {
@@ -811,9 +1231,22 @@ export class Athlete extends T.Group {
     this.skin.material.dispose();
     this.skin.skeleton.dispose();
   }
-  pose(time: number, action: Action, progress: number, targetHeight = 0.93, targetX = 0) {
+  pose(
+    time: number,
+    action: Action,
+    progress: number,
+    targetHeight = 0.93,
+    targetX = 0,
+    moundScale = 0,
+    { reset = 0, ready: prepared = 1 } = {},
+  ) {
     const p = T.MathUtils.clamp(progress, 0, 1);
     const { shirt, head, hips } = this.body;
+    if (this.body.eyes) {
+      const t = (time + this.physique.phase * 3.7) % 4.31;
+      this.body.eyes.scale.y =
+        1 - 0.91 * (action === 'idle' ? 1 - mix(Math.abs(t - 2.7), 0.01, 0.092) : 0);
+    }
     const bob = Math.sin(time * 3 + this.cadence * 2 * pi);
     const sprint = action === 'run';
     const sliding = action === 'slide';
@@ -834,327 +1267,487 @@ export class Athlete extends T.Group {
       bend = 0.16,
       tilt = 0,
       gaze = 0.1;
-    let glove = 0;
+    let glove = 0,
+      gloveRoll = 0;
     if (this.bat) this.bat.scale.setScalar(batting ? 1 : 0.0001);
     if (this.role === 'catcher' && (action === 'idle' || catcher)) {
-      const reach = catcher ? mix(p, 0.03, 0.6) * (1 - mix(p, 0.66, 1)) : 0;
-      const sideways = T.MathUtils.clamp(targetX, -0.38, 0.38) * reach;
-      const lift = (T.MathUtils.clamp(targetHeight, 0.36, 1.35) - 0.844) * reach;
-      const rise = Math.max(lift, 0) * 0.62;
-      hip.set(0.32 * sideways, 0.427 + 0.009 * bob + rise, -0.051);
-      bend = 0.35 - 0.35 * lift;
-      tilt = -sideways * 0.65;
-      headYaw = 0.23 * sideways;
-      gaze = -0.05 - 0.35 * lift;
+      // Read the ball with the head first. Shift behind it, present the
+      // pocket, then absorb the catch towards the chest without moving the feet.
+      const hold = 1 - mix(reset, 0.64, 0.98);
+      const follow = catcher ? mix(p, 0.015, 0.49) * hold : 0;
+      const reach = catcher ? mix(p, 0.09, 0.59) * hold : 0;
+      const give = catcher ? mix(p, 0.6, 0.76) * hold : 0;
+      const gather = catcher ? mix(p, 0.72, 1) * hold : 0;
+      const side = T.MathUtils.clamp(targetX, -0.46, 0.46);
+      const lift = T.MathUtils.clamp(targetHeight, 0.24, 1.55) - 0.84;
+      const low = mix(-lift, 0.13, 0.64);
+      const shift = follow * (1 - gather * 0.77);
+      const rise = Math.max(lift, 0) * 0.595 * shift;
+      const sway = 0.012 * bob * (1 - reach);
+      hip.set(
+        0.41 * side * shift,
+        0.437 + sway + rise - 0.069 * low * shift + 0.106 * gather,
+        -0.052,
+      );
+      bend = 0.33 - 0.37 * lift * shift - 0.1 * gather;
+      tilt = -side * 0.57 * shift;
+      headYaw = 0.51 * side * shift;
+      gaze = -0.045 - 0.58 * lift * shift + 0.13 * give;
       for (let i = 0; i < 2; i++) {
         const sign = i * 2 - 1;
-        feet[i].set(sign * 0.294, 0.092, 0.091);
-        shoeYaws[i] = sign * 0.49;
-        knees[i].set(sign * 0.8, 0.2, 1);
+        feet[i].set(sign * 0.306, 0.092, 0.082 - 0.043 * sign);
+        shoeYaws[i] = sign * 0.51;
+        knees[i].set(sign * 0.78 + side * shift, 0.15, 1);
       }
-      // Hide the throwing hand behind the right leg.
-      hands[0].set(-0.185, 0.378 + rise, -0.131);
-      elbows[0].set(-1, 0, -0.25);
-      hands[1].set(
-        0.057 + sideways,
-        0.844 + lift + 0.014 * bob,
-        0.619 - 0.13 * Math.abs(lift) - 0.068 * Math.abs(sideways),
-      );
+      // Keep the bare hand protected until the ball is secured.
+      hands[0].set(-0.194 + 0.18 * side * shift, 0.386 + rise, -0.154);
+      hands[0].lerp(v(-0.064, 0.901, 0.384), gather);
+      elbows[0].set(-1, 0, -0.25).lerp(v(-0.62, -1, -0.28), gather);
+      hands[1]
+        .set(
+          0.061 * (1 - reach) + side * reach,
+          0.84 + lift * reach + sway,
+          0.56 + 0.094 * reach - 0.126 * give - 0.108 * Math.abs(lift) * reach,
+        )
+        .lerp(v(0.039, 0.916, 0.435), gather);
       elbows[1].set(0.42, -1, -0.1);
-      glove = -0.061 - 0.71 * lift;
+      glove = (-0.061 - 0.59 * lift * reach - 0.91 * low * reach) * (1 - gather);
+      gloveRoll = -2.51 * low * reach * (1 - gather);
     } else if (batting && this.bat) {
       const s = action === 'swing' ? p : 0;
-      const ready = action === 'swing' ? 1 : action === 'ready' ? p : 0;
-      const load = mix(ready, 0.04, 0.77),
-        stride = mix(ready, 0.67, 1);
-      // The front leg lands before the pelvis opens. The shoulders trail
-      // the hips, then the wrists turn the barrel through the strike zone.
-      const plant = mix(s, 0, 0.19),
-        shift = mix(s, 0.015, 0.52);
-      const pelvis = mix(s, 0.045, 0.57),
-        turn = mix(s, 0.16, 0.68),
-        finish = mix(s, 0.54, 0.97);
+      // Regrip after the follow-through. Keep the hands together as the
+      // barrel comes around the front of the body, clear of the helmet.
+      const back = action === 'swing' ? mix(reset, 0.39, 1) : 0;
+      const held = 1 - back;
+      const ready =
+        action === 'swing'
+          ? prepared + (1 - prepared) * mix(s, 0, 0.15)
+          : action === 'ready'
+            ? p
+            : 0;
+      // Each hitter repeats the same stance, from a compact toe tap to a
+      // high kick. Bring every style through the same timed contact point.
+      const style = this.cadence * 2 - 1;
+      const rhythm = Math.sin(5.8 * time + 2 * pi * this.cadence);
+      const load = mix(ready, 0.025, 0.77) * held;
+      const stride = mix(ready, 0.62, 1) * held;
+      const hold = 1 - load;
+      const plant = mix(s, 0, 0.15) * held;
+      const shift = mix(s, 0.02, 0.47) * held;
+      const pelvis = mix(s, 0.075, 0.56) * held;
+      const turn = mix(s, 0.15, 0.675) * held;
+      const finish = mix(s, 0.53, 0.93) * held;
       const drop = T.MathUtils.clamp(0.99 - targetHeight, -0.6, 0.72);
       const reach = T.MathUtils.clamp(targetX, -0.54, 0.54);
-      const extension = mix(s, 0.16, 0.46) * (1 - mix(s, 0.53, 0.84));
-      const hold = 1 - load;
+      const extension = mix(s, 0.11, 0.455) * (1 - mix(s, 0.53, 0.84));
+      const low = Math.max(0, drop);
+      const outside = Math.max(0, reach);
       hip.set(
-        0.005 - 0.048 * load + 0.049 * shift + extension * reach * 0.37,
-        0.844 +
-          0.008 * bob * hold -
-          0.026 * load -
-          0.022 * plant +
-          0.054 * shift -
-          0.13 * Math.max(0, drop) * extension,
-        0.024 + 0.146 * load - 0.059 * stride - 0.258 * shift - 0.031 * finish,
+        0.002 - 0.038 * load + 0.052 * shift + extension * reach * 0.31,
+        0.841 +
+          (0.011 * bob + 0.029 * style) * hold -
+          0.029 * load -
+          0.016 * plant +
+          0.047 * shift -
+          0.145 * low * extension,
+        0.012 + 0.126 * load - 0.086 * stride - 0.166 * shift - 0.016 * finish,
       );
-      hipYaw = 2.08 - 0.57 * load + 1.52 * pelvis + 0.15 * finish;
-      yaw = 3.03 - 1.45 * load + 1.59 * turn + 0.49 * finish;
-      headYaw = 2.05 + 0.31 * load - 0.58 * extension + 0.83 * turn;
+      hipYaw = 1.56 + (0.422 + 0.154 * style) * hold + 1.41 * pelvis + 0.21 * finish;
+      yaw = 1.44 + (0.555 + 0.149 * style + 0.035 * bob) * hold + 1.735 * turn + 0.49 * finish;
       bend =
-        0.102 + 0.115 * load - 0.132 * turn + extension * (drop * 0.4 + 0.92 * Math.max(0, reach));
+        0.215 - 0.065 * style * hold - 0.162 * turn + extension * (0.27 * drop + 0.56 * outside);
       tilt =
-        -0.059 +
-        0.121 * load -
-        0.252 * turn -
-        0.126 * extension * drop +
-        extension * Math.max(0, reach) * 0.52;
-      gaze = 0.097 + extension * (0.28 + drop * 0.63) - 0.095 * finish;
-      const heel = mix(s, 0.19, 0.59);
-      // Rotate the trail shoe about its toe instead of its ankle.
-      shoePitch[0] = 0.65 * heel;
-      shoeYaws[0] = 1.14 + 1.17 * heel;
+        -0.025 +
+        0.087 * load +
+        0.122 * turn -
+        0.235 * finish +
+        extension * (0.32 * drop + 0.66 * reach);
+      // Keep both eyes towards the pitcher, track down to the plate,
+      // then follow the batted ball after the barrel has passed.
+      headYaw =
+        2.947 +
+        0.026 * bob * hold -
+        0.135 * load +
+        0.085 * stride -
+        (1.095 + 0.31 * reach) * extension +
+        0.19 * finish;
+      gaze =
+        0.061 + 0.067 * stride + extension * (0.335 + 0.56 * drop - 0.14 * reach) - 0.156 * finish;
+
+      // Keep the ball of the rear foot on the dirt during the heel turn.
+      const heel = mix(s, 0.148, 0.57) * held;
+      shoePitch[0] = 0.76 * heel;
+      shoeYaws[0] = 1.37 + 1.08 * heel;
+      const pivot = 0.21 * Math.cos(shoePitch[0]) - 0.077 * Math.sin(shoePitch[0]);
       feet[0].set(
-        -0.043 - 0.196 * Math.sin(shoeYaws[0]) * Math.cos(shoePitch[0]),
-        0.092 + 0.096 * heel,
-        0.372 - 0.196 * Math.cos(shoeYaws[0]) * Math.cos(shoePitch[0]),
+        0.069 - pivot * Math.sin(shoeYaws[0]),
+        Math.max(
+          0.092 * Math.cos(shoePitch[0]) + 0.168 * Math.sin(shoePitch[0]),
+          0.077 * Math.cos(shoePitch[0]) + 0.21 * Math.sin(shoePitch[0]),
+        ),
+        0.321 - pivot * Math.cos(shoeYaws[0]),
       );
-      const kick = load * (1 - plant);
+      const kick =
+        load * (1 - mix(s, 0, 0.15)) * (action === 'ready' ? 1 - mix(reset, 0, 0.21) : 1);
       feet[1].set(
-        0.24 - 0.138 * kick + 0.045 * reach * plant,
-        0.092 + 0.204 * kick - 0.09 * stride * (1 - plant),
-        -0.34 + 0.25 * load - 0.226 * stride - 0.142 * plant,
+        0.091 + 0.091 * style * hold - 0.11 * kick,
+        0.092 +
+          0.058 * Math.sin(pi * back) +
+          kick * (0.185 + 0.108 * style - (0.103 + 0.085 * style) * stride),
+        -0.321 + (0.166 + 0.089 * style) * kick * (1 - stride) - 0.083 * stride - 0.066 * plant,
       );
-      shoePitch[1] = kick * 0.52;
-      shoeYaws[1] = 1.93 - 0.32 * kick + 0.77 * plant;
-      knees[0].set(1, 0, 0.22).lerp(v(0.58, 0, -1), heel);
-      knees[1].set(1, 0, -0.41).lerp(v(0.54, 0, -1), plant);
-      const grip = track(s, [
-        [0, -0.295 + 0.477 * load, 1.485 + 0.013 * bob * hold + 0.018 * load, 0.032 + 0.33 * load],
-        [0.21, 0.305, 1.42, 0.344],
-        [0.32, 0.42, 1.288, 0.235],
-        [0.415, 0.46, 1.13, 0.047],
-        [0.5, 0.409, 1.056, -0.175],
-        [0.57, 0.298, 1.126, -0.407],
-        [0.7, -0.047, 1.343, -0.556],
-        [0.88, -0.34, 1.601, -0.355],
-        [1, -0.359, 1.544, -0.23],
-      ]);
-      // As the toe comes up, keep the hands behind the helmet.
-      grip.z += 0.16 * Math.sin(load * pi) * (1 - plant);
-      grip.y -= extension * drop * 0.635;
-      grip.x += extension * reach * (reach > 0 ? 0.78 : 0.61);
-      const axis = track(s, [
+      shoePitch[1] = kick * (0.49 + 0.207 * style - 0.125 * stride);
+      shoeYaws[1] = 1.87 - 0.47 * kick + 0.703 * plant;
+      knees[0].set(1, 0, 0.23).lerp(v(0.58, 0, -1), heel);
+      knees[1].set(1, 0, -0.38).lerp(v(0.53, 0, -1), plant);
+      // The hands stay beside the back shoulder throughout the gather.
+      // Lead with the knob, let the wrists unhinge, then wrap behind
+      // the lead shoulder, keeping the barrel clear of the helmet.
+      const grip = track(s + back, [
         [
           0,
-          -0.446 + 0.091 * load + 0.046 * bob * hold,
-          0.89 + 0.02 * load,
-          0.21 + 0.17 * load - 0.08 * bob * hold,
+          0.261 + (0.046 - 0.023 * style) * hold,
+          1.473 + (0.013 * bob + 0.056 * style - 0.032) * hold,
+          0.426 - (0.163 + 0.02 * rhythm) * hold,
         ],
-        [0.18, -0.182, 0.718, 0.763],
-        [0.31, 0.084, 0.296, 0.932],
-        [0.416, 0.629, 0.015, 0.745],
+        [0.19, 0.295, 1.386, 0.328],
+        [0.32, 0.392, 1.242, 0.18],
+        [0.412, 0.436, 1.121, 0.018],
+        [0.5, 0.404, 1.056, -0.175],
+        [0.57, 0.302, 1.113, -0.409],
+        [0.7, -0.039, 1.352, -0.553],
+        [0.88, -0.332, 1.543, -0.361],
+        [1, -0.368, 1.494, -0.247],
+        [1.24, -0.16, 1.41, -0.52],
+        [1.48, 0.322, 1.205, -0.377],
+        [1.74, 0.441, 1.298, 0.044],
+        [2, 0.307 - 0.023 * style, 1.441 + 0.013 * bob + 0.056 * style, 0.263 - 0.02 * rhythm],
+      ]);
+      if (!back) grip.z += 0.059 * Math.sin(load * pi);
+      grip.y -= extension * drop * (drop > 0 ? 0.622 : 0.347 + 0.168 * mix(s, 0.345, 0.488));
+      grip.x += extension * reach * (reach > 0 ? 0.776 : 0.532);
+      const axis = track(s + back, [
+        [
+          0,
+          -0.362 - (0.085 + 0.135 * style + 0.07 * rhythm) * hold,
+          0.921 - 0.045 * hold,
+          0.329 + (0.158 * style - 0.122 * rhythm) * hold,
+        ],
+        [0.18, -0.184, 0.728, 0.755],
+        [0.31, 0.084, 0.306, 0.93],
+        [0.416, 0.625, 0.005 - 0.324 * drop, 0.745],
         [0.5, 0.97 + reach - grip.x, targetHeight - grip.y, 0.175],
-        [0.576, 0.603, 0.027, -0.817],
+        [0.576, 0.601, 0.054 - 0.306 * drop, -0.815],
         [0.69, -0.312, 0.462, -0.817],
         [0.842, -0.766, 0.512, 0.412],
         [1, -0.27, 0.334, 0.905],
+        [1.24, -0.68, 0.722, 0.16],
+        [1.48, 0.282, 0.889, -0.346],
+        [1.74, 0.139, 0.975, 0.24],
+        [2, -0.447 - 0.135 * style - 0.07 * rhythm, 0.876, 0.329 + 0.158 * style - 0.122 * rhythm],
       ]).normalize();
       this.bat.position.copy(grip);
       this.bat.quaternion.setFromUnitVectors(up, axis);
       hands[0].copy(grip).addScaledVector(axis, 0.047);
       hands[1].copy(grip).addScaledVector(axis, -0.047);
       elbows[0]
-        .set(0.12, -0.36, -1)
-        .lerp(v(-0.55, -0.42, 1), load)
-        .lerp(v(-0.6, -1, 0.18), turn);
+        .set(-0.37, -0.56 + 0.16 * style * hold, 1)
+        .lerp(v(-0.52, -1, 0.34), mix(s, 0.1, 0.42) * held)
+        .lerp(v(0.14, -1, -0.68), finish);
       elbows[1]
-        .set(-1, -0.34, 0.46)
-        .lerp(v(0.07, -0.88, -1), load)
-        .lerp(v(-0.5, -0.46, -1), turn);
-    } else if (sprint) {
-      // Opposite arms and legs advance together. Plant, toe-off, heel
-      // recovery and knee drive occupy different fractions of a stride.
-      const phase = (time * (2.33 + 0.12 * this.cadence) + this.cadence) % 1;
-      const rotation = Math.cos((phase + 0.073) * 2 * pi);
-      hip.y = 0.881 - 0.043 * Math.cos((phase - 0.065) * 4 * pi);
-      hip.x = 0.024 * rotation;
-      yaw = -0.335 * rotation;
-      hipYaw = 0.212 * rotation;
-      bend = 0.284 - 0.04 * Math.sin(4 * pi * phase);
-      tilt = 0.065 * rotation;
-      headYaw = 0.065 * rotation;
-      gaze = 0.026;
-      for (let i = 0; i < 2; i++) {
-        const sign = i * 2 - 1;
-        const step = (phase + 0.5 * i) % 1;
-        const foot = track(step, stepCycle);
-        feet[i].set(sign * 0.109, foot.y, foot.x);
-        shoePitch[i] = foot.z;
-        const drive = -Math.cos((step + 0.071) * 2 * pi);
-        hands[i].set(sign * (0.238 - 0.08 * drive), 1.117 + 0.303 * drive, 0.265 + 0.374 * drive);
-        elbows[i].set(sign * 0.31, -1, -1);
+        .set(1.44, -0.49, -0.52)
+        .lerp(v(-0.29, -0.48, -1), turn)
+        .lerp(v(-0.79, -0.44, -0.18), finish);
+    } else if (sprint || sliding || this.role === 'runner') {
+      const stand = sliding ? mix(progress, 1, 2) : sprint ? 0 : 1;
+      // Lead off the bag in a split stance, hands clear of the knees.
+      if (stand > 0) {
+        hip.set(0.032 * bob, 0.78 + 0.012 * bob, -0.072);
+        bend = 0.481;
+        tilt = -0.045 * bob;
+        yaw = 0.19;
+        headYaw = 0.3;
+        gaze = 0.038;
+        feet[0].set(-0.339, 0.092, 0.128);
+        feet[1].set(0.343, 0.092, -0.124);
+        shoeYaws[1] = 0.319;
+        hands[0].set(-0.412, 0.7 + 0.02 * bob, 0.384);
+        hands[1].set(0.429, 0.718 - 0.02 * bob, 0.204);
+      } else {
+        // Live and recorded plays both use the distance travelled as the
+        // stride clock. The arms drive opposite the legs, a little after the hip.
+        const phase = (time * (7 / 3.2) + this.cadence) % 1;
+        const rotation = Math.cos((phase + 0.093) * 2 * pi);
+        const compression = Math.cos((phase - 0.076) * 4 * pi);
+        const drive = Math.cos((phase + 0.052) * 2 * pi);
+        hip.y = 0.878 - 0.048 * compression;
+        hip.x = -0.027 * rotation;
+        yaw = -0.285 * drive;
+        hipYaw = 0.208 * rotation;
+        bend = 0.276 - 0.036 * Math.sin(4 * pi * phase);
+        tilt = 0.064 * rotation;
+        headYaw = -0.046 * drive;
+        gaze = 0.049 + 0.022 * compression;
+        for (let i = 0; i < 2; i++) {
+          const sign = i * 2 - 1;
+          const step = (phase + 0.5 * i) % 1;
+          const foot = track(step, stepCycle);
+          feet[i].set(sign * 0.105 + 0.052 * rotation, foot.y, foot.x);
+          shoePitch[i] = foot.z;
+          shoeYaws[i] = sign * (0.042 + 0.11 * Math.sin(2 * pi * step));
+          const stroke = sign * drive;
+          hands[i].set(
+            sign * (0.251 - 0.091 * stroke),
+            hip.y + 0.189 + 0.29 * stroke + 0.143 * stroke * stroke,
+            0.245 + 0.377 * stroke,
+          );
+          elbows[i].set(sign * 0.34, -1, -0.78 + 0.52 * stroke);
+        }
+        glove = 0.75 + 0.56 * drive;
       }
-      glove = 0.9;
-    } else if (sliding) {
-      // A figure-four slide puts the lead foot at the actor origin to keep
-      // the visual arrival at the bag in sync with the simulated tag.
-      const sit = mix(p, 0, 0.59),
-        settle = mix(p, 0.5, 1);
-      hip.set(0.086 * sit, 0.866 - 0.71 * sit + 0.041 * Math.sin(pi * settle), -0.787 * sit);
-      yaw = 0.36 * sit;
-      hipYaw = 0.31 * sit;
-      bend = 0.26 - 1.09 * sit + 0.32 * settle;
-      tilt = -0.18 * sit;
-      gaze = 0.14 + 0.21 * sit;
-      feet[0].set(
-        -0.1 + 0.1 * sit,
-        0.145 + 0.216 * Math.sin(pi * mix(p, 0, 0.64)),
-        0.235 * (1 - sit),
-      );
-      feet[1].set(0.105 + 0.312 * sit, 0.137 + 0.068 * (1 - sit), -0.384 - 0.171 * sit);
-      knees[0].set(-0.19, 1, 0.33);
-      knees[1].set(1, 1, 0.37);
-      shoePitch[0] = -0.93 * sit;
-      shoePitch[1] = 0.43 - 0.79 * sit;
-      shoeYaws[1] = -0.86 * sit;
-      hands[0].set(-0.241 - 0.344 * sit, 1.074 - 0.49 * sit + 0.17 * settle, 0.094 - 0.821 * sit);
-      hands[1].set(0.259 + 0.313 * sit, 1.35 - 1.23 * sit, 0.519 - 1.579 * sit);
-      elbows[0].set(-0.26, -0.64, -1);
-      elbows[1].set(0.61, -0.13, -1);
+      if (sliding) {
+        // Blend out of the actual last running step. The rear foot folds
+        // under the extended leg, with the lead heel on the bag at arrival.
+        const drop = mix(p, 0, 0.58) * (1 - stand);
+        const tuck = mix(p, 0, 0.435) * (1 - stand);
+        const settle = mix(p, 0.49, 1);
+        const arch = Math.sin(pi * settle);
+        hip.lerp(v(0.085, 0.144 + 0.024 * arch, -0.796), drop);
+        hipYaw += (0.154 - hipYaw) * drop;
+        yaw += (0.297 - yaw) * drop;
+        bend += (-0.906 + 0.362 * settle - bend) * drop;
+        tilt += (-0.161 - tilt) * drop;
+        headYaw *= 1 - drop;
+        gaze += (0.29 + 0.098 * settle - gaze) * drop;
+        feet[0].lerp(v(0, 0.14 + 0.22 * (1 - drop) * (1 - settle), 0), tuck);
+        feet[1].lerp(v(-0.021, 0.141 + 0.063 * (1 - drop), -0.52), tuck);
+        knees[0].lerp(v(-0.19, 1, 0.33), tuck);
+        knees[1].lerp(v(1, 0.61, 0.37), tuck);
+        shoePitch[0] += (-1.12 - shoePitch[0]) * tuck;
+        shoePitch[1] += (-0.37 - shoePitch[1]) * tuck;
+        shoeYaws[0] *= 1 - tuck;
+        shoeYaws[1] += (-1.12 - shoeYaws[1]) * tuck;
+        hands[0].lerp(v(-0.55, 0.547 + 0.193 * settle, -0.735), tuck);
+        hands[1].lerp(v(0.584, 0.118 + 0.41 * (1 - drop), -1.025), tuck);
+        elbows[0].lerp(v(-0.26, -0.64, -1), tuck);
+        elbows[1].lerp(v(0.61, -0.13, -1), tuck);
+      }
     } else if (pitching) {
       const t = action === 'pitch' ? p : 0;
-      const gather = mix(t, 0.064, 0.32),
-        rock = mix(t, 0, 0.14) * (1 - mix(t, 0.17, 0.31));
-      const drive = mix(t, 0.335, 0.67),
-        open = mix(t, 0.444, 0.692),
-        unwind = mix(t, 0.54, 0.755);
-      const release = mix(t, 0.63, 0.816),
-        follow = mix(t, 0.72, 0.932),
-        recover = mix(t, 0.858, 1);
-      const rest = 1 - gather;
+      const back = mix(reset, 0.08, 1);
+      const held = 1 - back;
+      // A compact delivery and a high set share the same plant and release.
+      // Vary the gather, shoulder coil and leg lift before the drive.
+      const style = this.cadence * 2 - 1;
+      const gather = mix(t, 0.045, 0.302 + 0.024 * style) * held;
+      const rock = mix(t, 0, 0.135) * (1 - mix(t, 0.145, 0.303));
+      const drive = mix(t, 0.303, 0.652) * held;
+      const open = mix(t, 0.44, 0.687) * held;
+      const unwind = mix(t, 0.551, 0.759) * held;
+      const release = mix(t, 0.635, 0.818) * held;
+      const follow = mix(t, 0.724, 0.932) * held;
+      const recover = mix(t, 0.861, 1) * held;
+      const coil = gather * (1 - drive);
       hip.set(
-        -0.046 * rock - 0.145 * gather + 0.143 * drive - 0.066 * follow,
-        0.936 +
-          0.008 * bob * rest +
-          0.044 * gather -
-          0.172 * drive +
-          0.035 * release +
-          0.041 * recover,
-        -0.074 * rock - 0.045 * gather + 0.566 * drive + 0.442 * release + 0.185 * follow,
+        -0.055 * rock - 0.145 * gather + 0.074 * drive + 0.041 * follow,
+        0.927 +
+          0.009 * bob * (1 - gather) +
+          0.039 * gather -
+          0.189 * drive +
+          0.079 * release +
+          0.026 * recover +
+          0.042 * mix(t, 0.633, 0.695) * (1 - mix(t, 0.709, 0.775)),
+        -0.085 * rock - 0.031 * gather + 0.611 * drive + 0.356 * release + 0.171 * follow,
       );
-      hipYaw = -1.26 * gather + 1.59 * open + 0.238 * follow - 0.425 * recover;
-      yaw = -1.38 * gather + 2.08 * unwind + 0.275 * follow - 0.673 * recover;
-      bend = 0.09 - 0.132 * gather + 0.167 * open + 0.887 * release - 0.587 * recover;
-      tilt = 0.12 * gather - 0.334 * unwind + 0.19 * recover;
-      headYaw = -0.21 * gather + 0.181 * drive + 0.089 * follow;
-      gaze = 0.095 - 0.146 * gather + 0.172 * release;
+      hipYaw =
+        -1.28 * gather - 0.14 * style * coil + 1.53 * open + 0.218 * follow - 0.278 * recover;
+      yaw =
+        -1.431 * gather - 0.098 * style * coil + 2.036 * unwind + 0.092 * follow - 0.399 * recover;
+      bend = 0.09 - 0.138 * gather + 0.169 * open + 0.917 * release - 0.645 * recover;
+      tilt = 0.079 * gather - 0.275 * unwind + 0.116 * recover;
+      headYaw = -0.135 * gather + 0.127 * drive + 0.035 * follow;
+      gaze = 0.052 - 0.046 * gather + 0.067 * release + 0.061 * follow;
+      // Roll the pivot heel over the cleat, then swing the drag leg clear
+      // of the mound as the planted leg braces the rotation.
       feet[0] = track(t, [
         [0, -0.176, 0.092, -0.076],
-        [0.4, -0.176, 0.092, -0.076],
-        [0.591, -0.163, 0.149, -0.126],
-        [0.674, -0.127, 0.272, -0.087],
-        [0.759, -0.149, 0.483, 0.061],
-        [0.835, -0.409, 0.708, 0.313],
-        [0.922, -0.603, 0.401, 0.938],
-        [1, -0.374, 0.092, 1.43],
+        [0.42, -0.176, 0.092, -0.076],
+        [0.56, -0.19, 0.156, -0.05],
+        [0.64, -0.21, 0.222, 0.008],
+        [0.7, -0.233, 0.274, 0.054],
+        [0.754, -0.28, 0.471, 0.154],
+        [0.827, -0.437, 0.782, 0.413],
+        [0.923, -0.542, 0.425, 0.883],
+        [1, -0.358, 0.092, 1.386],
       ]);
       feet[1] = track(t, [
         [0, 0.18, 0.092, 0.008],
-        [0.135, 0.191, 0.092, -0.027],
-        [0.255, -0.015, 0.518, 0.135],
-        [0.336, -0.171, 0.727, 0.239],
-        [0.429, -0.103, 0.526, 0.474],
-        [0.54, 0.071, 0.233, 0.897],
-        [0.614, 0.134, 0.092, 1.125],
-        [1, 0.134, 0.092, 1.125],
+        [0.116, 0.18, 0.092, 0.008],
+        [0.243, -0.019, 0.492 + 0.085 * style, 0.124],
+        [0.321 + 0.015 * style, -0.171, 0.716 + 0.127 * style, 0.213],
+        [0.425, -0.082, 0.501 + 0.075 * style, 0.496],
+        [0.53, 0.041, 0.234, 0.845],
+        [0.612, 0.073, 0.092, 1.087],
+        [1, 0.073, 0.092, 1.087],
       ]);
-      shoePitch[0] = 1.21 * mix(t, 0.55, 0.794) * (1 - mix(t, 0.87, 1));
-      shoePitch[1] = 0.641 * gather * (1 - mix(t, 0.388, 0.59));
-      shoeYaws[0] = -0.23 - 1.08 * gather + 0.963 * release;
-      shoeYaws[1] = -1.26 * gather + 1.41 * drive;
-      knees[0].set(-0.94, 0.09, 1).lerp(v(0.82, -0.4, 0.68), follow);
-      knees[1].set(-0.76, 0.21, 1).lerp(v(0.2, 0, 1), drive);
-      hands[0] = track(t, [
-        [0, -0.053, 1.28 + 0.01 * bob, 0.3],
-        [0.16, -0.141, 1.398, 0.214],
-        [0.331, -0.387, 1.487, 0.047],
-        [0.438, -0.488, 1.058, -0.143],
-        [0.533, -0.46, 0.991, -0.331],
-        [0.611, -0.452, 1.466, -0.061],
-        [0.641, -0.451, 1.595, 0.149],
-        [0.674, -0.487, 1.751, 0.548],
+      shoePitch[0] =
+        0.324 * mix(t, 0.452, 0.562) + 0.64 * mix(t, 0.562, 0.69) - 0.964 * mix(t, 0.864, 1);
+      shoePitch[1] = (0.732 + 0.094 * style) * mix(t, 0.143, 0.33) * (1 - mix(t, 0.397, 0.575));
+      shoeYaws[0] = -0.285 - 1.077 * gather + 1.147 * mix(t, 0.532, 0.81) * held;
+      shoeYaws[1] = -1.226 * gather + 1.341 * mix(t, 0.432, 0.599) * held;
+      knees[0].set(-0.704, 0.09, 1).lerp(v(0.49, -0.45, 0.94), mix(t, 0.612, 0.823) * held);
+      knees[1]
+        .set(0.1, 0, 1)
+        .lerp(v(-0.94, 0.18, 0.54), gather)
+        .lerp(v(-0.04, 0, 1), drive);
+      // Step off with the trailing foot first, then return the stride
+      // foot to the rubber, with no change to the pitch input window.
+      if (reset > 0) {
+        const trail = mix(reset, 0, 0.66),
+          lead = mix(reset, 0.34, 1);
+        feet[0].lerp(v(-0.176, 0.092, -0.076), trail);
+        feet[0].y += 0.168 * Math.sin(pi * trail);
+        feet[1].lerp(v(0.18, 0.092, 0.008), lead);
+        feet[1].y += 0.132 * Math.sin(pi * lead);
+        hip.y -= 0.075 * Math.sin(pi * back);
+      }
+      // Show the ball behind the bent elbow before whipping the hand
+      // through the same point from which the simulated pitch takes over.
+      const throwingSet: P = [-0.076, 1.223 + 0.011 * bob + 0.084 * style, 0.316];
+      const gloveSet: P = [0.021, 1.259 + 0.011 * bob + 0.084 * style, 0.403];
+      hands[0] = track(t + back, [
+        [0, ...throwingSet],
+        [0.166, -0.157, 1.356 + 0.112 * style, 0.236],
+        [0.313, -0.408, 1.393 + 0.114 * style, 0.051],
+        [0.432, -0.479, 1.039, -0.181],
+        [0.509, -0.461, 0.946, -0.316],
+        [0.591, -0.478, 1.264, -0.135],
+        [0.628, -0.514, 1.565, 0.093],
+        [0.663, -0.528, 1.729, 0.399],
         [0.7, ...pitchRelease],
-        [0.739, -0.247, 1.205, 1.636],
-        [0.804, 0.157, 0.636, 1.582],
-        [0.885, 0.425, 0.568, 1.405],
-        [1, 0.084, 0.849, 1.244],
+        [0.721, -0.344, 1.641, 1.406],
+        [0.746, -0.206, 1.284, 1.701],
+        [0.794, 0.099, 0.731, 1.582],
+        [0.877, 0.373, 0.581, 1.378],
+        [1, 0.093, 0.834, 1.267],
+        [1.48, -0.288, 0.827, 0.787],
+        [2, ...throwingSet],
       ]);
-      hands[1] = track(t, [
-        [0, 0.04, 1.31 + 0.01 * bob, 0.386],
-        [0.16, -0.065, 1.414, 0.298],
-        [0.331, -0.314, 1.522, 0.129],
-        [0.458, -0.245, 1.292, 0.514],
-        [0.561, -0.14, 1.353, 1.1],
-        [0.619, 0.077, 1.305, 1.208],
-        [0.699, 0.289, 1.127, 1.004],
-        [0.84, 0.375, 0.971, 1.181],
-        [1, 0.299, 0.901, 1.531],
+      hands[1] = track(t + back, [
+        [0, ...gloveSet],
+        [0.166, -0.074, 1.378 + 0.112 * style, 0.322],
+        [0.313, -0.344, 1.445 + 0.114 * style, 0.142],
+        [0.454, -0.245, 1.318, 0.526],
+        [0.554, -0.141, 1.335, 1.095],
+        [0.605, 0.021, 1.302, 1.174],
+        [0.7, 0.207, 1.089, 0.964],
+        [0.827, 0.329, 0.963, 1.118],
+        [1, 0.271, 0.893, 1.473],
+        [1.48, 0.288, 0.869, 0.864],
+        [2, ...gloveSet],
       ]);
-      glove = -0.9 * mix(t, 0.38, 0.56) + 1.84 * mix(t, 0.58, 0.732);
+      glove = (-0.96 * mix(t, 0.38, 0.56) + 1.91 * mix(t, 0.584, 0.751)) * held;
       elbows[0]
-        .lerp(v(-0.96, 0.41, 0.46), mix(t, 0.375, 0.55))
-        .lerp(v(-1, 0.13, 1.15), mix(t, 0.536, 0.66))
-        .lerp(v(-0.85, 0.62, -0.06), release);
-      elbows[1].set(0.61, -1, -0.01).lerp(v(0.24, -0.63, -1), unwind);
+        .lerp(v(-0.88, 0.67, -0.84), mix(t, 0.319, 0.47))
+        .lerp(v(-0.98, 0.41, 0.51), mix(t, 0.467, 0.54))
+        .lerp(v(-1, 0.035, 1.085), mix(t, 0.515, 0.626))
+        .lerp(v(-0.915, 0.48, -0.103), mix(t, 0.635, 0.798))
+        .lerp(v(-0.42, -0.73, -1), back);
+      elbows[1].set(0.59, -1, -0.1).lerp(v(0.28, -0.64, -1), unwind);
     } else if (throwing) {
-      // A fielder uses a short shuffle and a compact arm action.
-      const load = mix(p, 0, 0.27),
-        drive = mix(p, 0.235, 0.58),
-        finish = mix(p, 0.52, 0.853),
-        recover = mix(p, 0.712, 1);
+      // A compact crow hop. The front cleat plants before the upper body
+      // unwinds, then the back foot comes through to brake the rotation.
+      const load = mix(p, 0, 0.27);
+      const step = mix(p, 0.029, 0.387);
+      const open = mix(p, 0.177, 0.478);
+      const whip = mix(p, 0.291, 0.607);
+      const finish = mix(p, 0.473, 0.79);
+      const recover = mix(p, 0.722, 1);
       hip.set(
-        -0.109 * load + 0.137 * drive,
-        0.781 + 0.068 * load - 0.046 * finish,
-        0.217 * drive + 0.107 * finish,
+        -0.094 * load + 0.131 * open,
+        0.795 + 0.05 * load - 0.076 * open + 0.054 * recover,
+        0.179 * open + 0.186 * finish,
       );
-      hipYaw = -0.65 * load + 1.02 * drive - 0.31 * recover;
-      yaw = -0.996 * load + 1.73 * drive - 0.636 * recover;
-      bend = 0.31 - 0.208 * load + 0.56 * finish - 0.328 * recover;
-      tilt = -0.19 * drive + 0.193 * recover;
-      feet[0].set(-0.273, 0.092 + 0.18 * Math.sin(pi * finish), -0.125 + 0.276 * finish);
-      feet[1].set(0.24 - 0.084 * drive, 0.092 + 0.109 * Math.sin(pi * load), 0.034 + 0.542 * load);
+      hipYaw = -0.689 * load + 1.078 * open - 0.31 * recover;
+      yaw = -1.05 * load + 1.852 * whip - 0.706 * recover;
+      bend = 0.239 - 0.154 * load + 0.219 * whip + 0.431 * finish - 0.382 * recover;
+      tilt = -0.207 * whip + 0.167 * recover;
+      headYaw = -0.102 * load + 0.173 * whip;
+      gaze = 0.061 - 0.134 * load + 0.19 * finish;
+      feet[0].set(-0.273, 0.092 + 0.306 * Math.sin(pi * finish), -0.125 + 0.493 * finish);
+      feet[1].set(0.24 - 0.09 * step, 0.092 + 0.126 * Math.sin(pi * step), 0.034 + 0.513 * step);
+      shoePitch[0] = 0.915 * Math.sin(pi * finish);
+      shoePitch[1] = 0.37 * Math.sin(pi * step);
+      shoeYaws[0] = -0.24 - 0.75 * load + 0.826 * finish;
+      shoeYaws[1] = 0.27 - 0.68 * load + 0.62 * step;
+      knees[0].set(-0.47, 0, 1).lerp(v(0.27, 0, 1), finish);
       hands[0] = track(p, [
         [0, -0.063, 1.041, 0.362],
-        [0.15, -0.39, 1.085, -0.067],
-        [0.272, -0.591, 1.436, -0.272],
-        [0.375, -0.571, 1.752, 0.084],
-        [0.48, -0.32, 1.563, 0.78],
-        [0.64, 0.17, 0.837, 0.906],
-        [0.778, 0.32, 0.63, 0.731],
-        [1, -0.173, 0.844, 0.645],
+        [0.154, -0.36, 1.124, -0.083],
+        [0.276, -0.563, 1.466, -0.275],
+        [0.389, -0.52, 1.759, 0.113],
+        [0.48, -0.32, 1.56, 0.78],
+        [0.58, 0.014, 1.002, 0.932],
+        [0.741, 0.35, 0.606, 0.848],
+        [1, -0.173, 0.844, 0.716],
       ]);
       hands[1] = track(p, [
         [0, 0.061, 1.027, 0.427],
-        [0.266, 0.065, 1.173, 0.81],
+        [0.266, 0.065, 1.173, 0.794],
         [0.478, 0.276, 1.082, 0.58],
+        [0.72, 0.354, 0.991, 0.405],
         [1, 0.243, 0.789, 0.824],
       ]);
-      elbows[0].lerp(v(-1, 0.34, 0.296), load).lerp(v(-1, 0.76, -0.43), drive);
-      glove = 0.51 * drive;
+      elbows[0].lerp(v(-1, 0.34, 0.296), load).lerp(v(-1, 0.76, -0.43), whip);
+      glove = -0.55 * load + 1.06 * open;
     } else {
-      const extend = catcher ? mix(p, 0, 0.6) * (1 - mix(p, 0.63, 1)) : 0;
-      const high = T.MathUtils.clamp((targetHeight - 0.7) / 1.15, 0, 1);
-      const low = T.MathUtils.clamp((0.89 - targetHeight) / 0.71, 0, 1);
-      const gather = catcher ? mix(p, 0.65, 1) : 0;
-      bend = 0.41 + (0.567 * low - 0.502 * high) * extend - 0.21 * gather;
-      feet[0].set(-0.32 - 0.085 * extend, 0.092, -0.092 * extend);
-      feet[1].set(0.32 + 0.074 * low * extend, 0.092, 0.098 * extend);
-      hip.y = 0.833 + 0.012 * bob + (0.136 * high - 0.259 * low) * extend;
-      hip.z = -0.03 * low * extend;
-      tilt = -0.165 * high * extend;
-      gaze = 0.163 + extend * (0.695 * low - 0.811 * high);
-      hands[0].set(
-        -0.256 + 0.158 * extend + 0.199 * gather,
-        0.813 + (0.46 * high - 0.382 * low) * extend + 0.256 * gather,
-        0.455 + (0.179 - 0.11 * high) * extend - 0.071 * gather,
+      // Lower the centre of mass before the scoop; taking the ball into
+      // the body ends in exactly the same two-handed set as the throw.
+      const extend = catcher ? mix(p, 0.108, 0.585) : 0;
+      const brace = catcher ? mix(p, 0, 0.5) : 0;
+      const high = mix(targetHeight, 0.84, 1.95);
+      const low = mix(0.94 - targetHeight, 0.1, 0.77);
+      const gather = catcher ? mix(p, 0.622, 1) : 0;
+      const give = catcher ? mix(p, 0.6, 0.78) : 0;
+      const reach = brace * (1 - gather);
+      const weight = 0.013 * bob * (1 - brace);
+      bend = 0.414 + (0.572 * low - 0.508 * high) * reach - 0.175 * gather;
+      hip.set(
+        -0.047 * low * reach + weight,
+        0.826 + weight + (0.126 * high - 0.262 * low) * reach - 0.031 * gather,
+        -0.047 * low * reach,
       );
-      hands[1].set(
-        0.176 + (0.144 * high - 0.142 * low) * extend - 0.099 * gather,
-        0.733 + (T.MathUtils.clamp(targetHeight, 0.16, 2.016) - 0.733) * extend + 0.339 * gather,
-        0.628 - (0.392 * high + 0.075 * low) * extend - 0.201 * gather,
+      yaw = (0.098 * high - 0.148 * low) * reach;
+      headYaw = 0.13 * high * reach;
+      tilt = -0.151 * high * reach;
+      gaze = 0.15 + reach * (0.754 * low - 0.86 * high) - 0.089 * gather;
+      const plant = catcher ? mix(p, 0.03, 0.357) : 0;
+      feet[0].set(-0.273, 0.092, -0.125);
+      feet[1].set(
+        0.326 + 0.103 * low * plant - 0.121 * high * plant,
+        0.092 + 0.066 * Math.sin(pi * plant),
+        0.034 + 0.12 * plant,
       );
-      glove = extend * (low * 2.672 - high * 0.444);
+      feet[1].lerp(v(0.24, 0.092, 0.034), gather);
+      feet[1].y += 0.071 * Math.sin(pi * gather);
+      shoeYaws[0] = -0.24;
+      shoeYaws[1] = 0.27;
+      hands[0]
+        .set(
+          -0.286 + (0.231 * low + 0.096 * high) * extend,
+          0.824 + (0.485 * high - 0.427 * low) * extend,
+          0.403 + (0.213 - 0.121 * high) * extend,
+        )
+        .lerp(v(-0.063, 1.041, 0.362), gather);
+      hands[1]
+        .set(
+          0.165 + (0.121 * high - 0.161 * low) * extend,
+          0.694 + (T.MathUtils.clamp(targetHeight, 0.16, 1.98) - 0.694) * extend,
+          0.592 + (0.071 - 0.461 * high - 0.076 * low) * extend - 0.145 * give,
+        )
+        .lerp(v(0.061, 1.027, 0.427), gather);
+      glove = extend * (1 - gather) * (-0.52 * low - 0.398 * high);
+      gloveRoll = -2.83 * low * extend * (1 - gather);
     }
     hips.position.copy(hip);
     hips.rotation.y = hipYaw;
@@ -1165,18 +1758,36 @@ export class Athlete extends T.Group {
     for (let i = 0; i < 2; i++) {
       const sign = i * 2 - 1;
       const { upper, fore, hand, thigh, shin, shoe } = this.limbs[i];
-      const shoulder = v(sign * 0.202, 0.407, 0)
+      const shoulder = v(sign * 0.202 * shirt.scale.x, 0.407, 0)
         .applyQuaternion(shirt.quaternion)
         .add(hip);
-      const socket = v(sign * 0.096, -0.035, 0)
+      const socket = v(sign * 0.096 * hips.scale.x, -0.035, 0)
         .applyQuaternion(hips.quaternion)
         .add(hip);
       hand.position.copy(hands[i]);
       if (batting && this.bat) hand.quaternion.copy(this.bat.quaternion);
-      else hand.rotation.set(i === 1 ? glove : 0, 0, 0);
+      else hand.rotation.set(i === 1 ? glove : 0, 0, i === 1 ? gloveRoll : 0);
+      // Plant on the level rubber, then on the mound slope as the stride
+      // extends. The pitch-release point is independent of ground height.
+      if (moundScale > 0) {
+        const radius = Math.hypot(feet[i].x, feet[i].z) * moundScale;
+        const slope = mix(radius, 0.8, 1);
+        feet[i].y -= (Math.max(0, radius - 0.88) * (0.25 / 1.9)) / moundScale;
+        shoePitch[i] += 0.115 * slope;
+      }
       shoe.position.copy(feet[i]);
       shoe.rotation.set(shoePitch[i], shoeYaws[i], 0, 'YXZ');
       chain(thigh, shin, socket, feet[i], knees[i], 0.425);
+      // A two-point IK solver alone leaves the leg free to spin about
+      // its length. Project the belt axis to keep the trouser piping lateral.
+      const lateral = v(1, 0, 0).applyQuaternion(hips.quaternion);
+      const down = up.clone().applyQuaternion(thigh.quaternion);
+      const front = v().crossVectors(lateral, down);
+      if (front.lengthSq() > 0.001) {
+        front.normalize();
+        lateral.crossVectors(down, front);
+        thigh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(lateral, down, front));
+      }
       chain(upper, fore, shoulder, hands[i], elbows[i], 0.313);
     }
   }

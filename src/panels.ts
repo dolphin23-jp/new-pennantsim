@@ -14,6 +14,7 @@ export interface Save {
   assist: boolean;
   slow: boolean;
   fixedCamera?: boolean;
+  platePitch?: boolean;
 }
 export const modal = select<HTMLDialogElement>('dialog');
 export function page(title: string, content: string) {
@@ -120,6 +121,12 @@ export function panel(name: string, save: Save, kind: string) {
             !!save.manualDefense,
           ) +
           row('fixedCamera', '試合カメラ', save.fixedCamera ? '固定' : '中継', !save.fixedCamera) +
+          row(
+            'platePitch',
+            '3D投球時の視点',
+            (save.platePitch ?? save.fixedCamera) ? '捕手側' : '投手の背後',
+            !(save.platePitch ?? save.fixedCamera),
+          ) +
           row('slow', '投球・守備・走塁の速さ', save.slow ? 'ゆっくり' : '標準', save.slow) +
           '<p>進行はこのブラウザに自動保存されます。</p>' +
           row('choose', '球団選択', '新しく始める'),

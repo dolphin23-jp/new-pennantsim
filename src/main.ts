@@ -44,7 +44,7 @@ import { entryMenu, batterMenu, afterTurn, entryHeadline } from './entryUI';
 import { page, panel, modal, story, result, type Save } from './panels';
 import { episodes } from './story';
 import { sound, muteSound } from './audio';
-import { Clip, contactPoint, releaseTime, smooth, slideProgress } from './broadcast';
+import { battingLoad, Clip, contactPoint, releaseTime, smooth, slideProgress } from './broadcast';
 import { longBall } from './trajectory';
 import { Replay, hitStats } from './replay';
 
@@ -181,6 +181,10 @@ function label() {
   else if (phase === 'live' && batting) actionLabel('スイング', 'Zap');
   else actionLabel(phase === 'live' ? '投球中' : '判定中', 'CircleDot');
 }
+function applyCamera() {
+  field.moving = !save.fixedCamera;
+  field.fromMound = !(save.platePitch ?? save.fixedCamera) && !current(replay ?? s).batting;
+}
 function refresh() {
   persist();
   document.body.classList.toggle('in-office', screen !== 'play');
@@ -190,7 +194,7 @@ function refresh() {
     return;
   }
   field ??= new View(canvas);
-  field.moving = !save.fixedCamera;
+  applyCamera();
   overlay(s);
   deck(s, f.power, kind);
   label();
@@ -201,6 +205,7 @@ function clearFrame() {
   lastBounce = 0;
   sliding = homerCall = false;
   f.ready = 0;
+  f.reset = 0;
   document.body.classList.remove('closeup', 'longBall', 'delivering');
   pendingInput = undefined;
   drill = -1;
@@ -602,7 +607,11 @@ function tick(time: number) {
   const batting = current(replay ?? s).batting;
   if (!field.tour && (phase === 'ready' || (phase === 'live' && batting && swingAt === Infinity))) {
     const dir = (key: string) => Number(keys.has('Arrow' + key));
-    f.aim.x = limit(f.aim.x + (dir('Right') - dir('Left')) * dt * 0.0035, -1.43, 1.43);
+    f.aim.x = limit(
+      f.aim.x + field.aimDirection * (dir('Right') - dir('Left')) * dt * 0.0035,
+      -1.43,
+      1.43,
+    );
     f.aim.y = limit(f.aim.y + (dir('Down') - dir('Up')) * dt * 0.0035, -1.43, 1.43);
   }
   if (phase === 'gauge') needle.style.left = meter() * 100 + '%';
@@ -612,7 +621,7 @@ function tick(time: number) {
       release < 0
         ? (releaseTime * elapsed) / windup
         : releaseTime + (1 - releaseTime) * limit(release / 490);
-    f.ready = smooth((release + 90) / (travel * 0.76));
+    f.ready = battingLoad(release / 1000, (travel + 65) / 1000);
     if (!batting && elapsed >= swingAt && elapsed - dt < swingAt) fx('swing');
     if (elapsed >= windup) {
       if (f.flight < 0) fx('throw');
@@ -625,6 +634,7 @@ function tick(time: number) {
     else finishDelivery();
   }
   if (phase === 'replay') {
+    if (!f.homer) f.reset = limit(elapsed / (clip ? 820 : 690));
     if (clip) {
       const duration = f.homer ? 2380 : 780;
       f.hit = limit(elapsed / duration);
@@ -647,7 +657,14 @@ function tick(time: number) {
     }
   }
   const swingTime = elapsed - swingAt;
-  const anticipation = phase === 'live' ? limit(windup + travel + 65 - swingAt, 46, 246) : 142;
+  // A miss keeps the swing already in progress. Contact and replays
+  // are anchored halfway through the bat arc.
+  const anticipation =
+    phase === 'live'
+      ? limit(windup + travel + 65 - swingAt, 46, 246)
+      : phase === 'replay' && !clip
+        ? limit(-swingAt, 46, 246)
+        : 142;
   f.swing =
     swingTime < anticipation
       ? 0.5 * limit(swingTime / anticipation)
@@ -853,9 +870,10 @@ function show(name: string) {
     modal.close();
     return;
   }
-  if (name === 'fixedCamera') {
-    save.fixedCamera = !save.fixedCamera;
-    if (field) field.moving = !save.fixedCamera;
+  if (name === 'fixedCamera' || name === 'platePitch') {
+    if (name === 'platePitch') save.platePitch = !(save.platePitch ?? save.fixedCamera);
+    else save.fixedCamera = !save.fixedCamera;
+    if (field) applyCamera();
     persist();
     panel('settings', activeSave(), kind);
     return;

@@ -11,6 +11,7 @@ export type Frame = {
   power: boolean;
   wind: number;
   ready?: number;
+  reset?: number;
   speed?: number;
   swing: number;
   flight: number;
