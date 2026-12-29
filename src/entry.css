@@ -1,0 +1,198 @@
+.entryScore {
+  display: grid;
+  grid-template-columns: 1fr minmax(118px, 1.35fr) 1fr;
+  align-items: center;
+  text-align: center;
+  padding: 12px 8px;
+  border-radius: 10px;
+  border: 1px solid #4578af;
+  background:
+    linear-gradient(100deg, #031b47a6, #041532ab),
+    url('/park.png') center 60% / cover;
+  text-shadow: 0 1px 5px #081535;
+}
+.entryScore > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.entryScore .crest {
+  width: 65px;
+  filter: drop-shadow(0 4px 3px #081633);
+}
+.entryScore b {
+  font: italic 900 43px/1.15 var(--latin);
+}
+.entryScore small {
+  font-size: 13px;
+  color: #f1f6ff;
+}
+.entryScore small:first-child {
+  font-weight: 900;
+  color: var(--gold);
+}
+.entryMenu .primary {
+  margin: 14px 0 0;
+}
+.entryMenu > p,
+.batterPick > p {
+  color: #c3d9f4;
+  font-size: 13px;
+  margin: 14px 0 0;
+  line-height: 1.6;
+}
+.entryGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-top: 14px;
+}
+.entryGrid button,
+.batterPick > button:not(.row) {
+  gap: 4px;
+  background: linear-gradient(118deg, #204272, #132e53);
+  border: 1px solid #4e6e99;
+  padding: 14px 12px;
+  border-radius: 9px;
+  text-align: left;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.entryGrid .selectBatter:nth-child(odd) {
+  grid-column: span 2;
+}
+.entryGrid button span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.entryGrid svg {
+  color: #ffda4b;
+}
+.entryGrid button:hover,
+.batterPick button:hover,
+.entryGrid button.isFocus {
+  background: #09468d;
+  border-color: #78bafd;
+}
+.entryGrid small,
+.batterPick small {
+  font-weight: 500;
+  color: #c7ddff;
+  font-size: 12px;
+  white-space: normal;
+  display: block;
+}
+.batterPick > p {
+  margin: 0 0 12px;
+}
+.batterPick > button:not(.row) {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: start;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 6px 12px;
+}
+.batterPick .face {
+  height: 42px;
+  border-radius: 4px;
+}
+.batterPick b {
+  font: 800 22px var(--latin);
+  color: var(--gold);
+}
+.batterPick em {
+  margin-left: auto;
+  text-align: right;
+  font-style: normal;
+  font-size: 13px;
+}
+.handsLine,
+.appearanceLog {
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--gold);
+}
+.handsLine span {
+  margin-left: auto;
+  color: white;
+}
+.appearanceLog {
+  padding-top: 0;
+  font-size: 16px;
+}
+.entryMenu .row {
+  justify-content: center;
+  gap: 10px;
+}
+.profilePlay {
+  background: #1457a2;
+}
+#overlay .appearBtn {
+  top: calc(clamp(14px, 3vh, 32px) + 4.4em);
+  right: var(--margin);
+  border: 1px solid #cddfff73;
+  border-radius: 8px;
+  background: linear-gradient(110deg, #12355dea, #061532ec);
+  color: #ffde59;
+  font-size: clamp(12px, 1.02vw, 16px);
+  padding: 9px 13px;
+  box-shadow: 0 3px #0314355c;
+}
+.delivering .appearBtn,
+.longBall .appearBtn {
+  display: none;
+}
+@media (max-width: 740px) {
+  #overlay .appearBtn {
+    top: 54px;
+    font-size: 11px;
+    padding: 7px 9px;
+    gap: 4px;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #overlay .appearBtn {
+    top: 52px;
+    font-size: 11px;
+    padding: 5px 7px;
+  }
+}
+@media (max-width: 500px) {
+  .entryScore .crest {
+    width: 47px;
+  }
+  .entryScore b {
+    font-size: 36px;
+  }
+  .entryScore small {
+    font-size: 11px;
+  }
+  .entryGrid button {
+    font-size: 14px;
+    padding: 11px 8px;
+  }
+  .entryGrid small,
+  .entryMenu > p {
+    font-size: 11px;
+  }
+  .entryMenu .primary,
+  .entryMenu .row {
+    font-size: 14px;
+  }
+  .entryGrid button span {
+    gap: 4px;
+  }
+  .batterPick > button:not(.row) {
+    gap: 8px;
+    font-size: 14px;
+  }
+  .handsLine {
+    font-size: 12px;
+  }
+}

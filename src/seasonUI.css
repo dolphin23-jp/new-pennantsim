@@ -1,0 +1,655 @@
+.seasonMeter {
+  flex: 1;
+  max-width: 250px;
+  min-width: 135px;
+  display: grid;
+  gap: 8px;
+  justify-content: stretch;
+  text-align: left;
+  color: var(--gray);
+  font-size: 12px;
+}
+.seasonMeter span {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+}
+.seasonMeter span b {
+  color: var(--ink);
+  font-weight: 800;
+}
+.seasonMeter i {
+  position: relative;
+  display: block;
+  height: 7px;
+  background: #cfddf1;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.seasonMeter i b,
+.seasonMeter em {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--club);
+}
+.seasonMeter em {
+  background: #76cbbf;
+}
+.seasonMeter:hover span {
+  color: var(--blue);
+}
+.mast:has(.seasonMeter) {
+  gap: clamp(26px, 3.6vw, 60px);
+}
+.mast .pl {
+  padding-left: clamp(18px, 3.1vw, 56px);
+}
+.matchPreview .park {
+  background:
+    linear-gradient(180deg, #081c40de 0%, #081c401a 27%, #0419372b 44%, #081b3be3 86%, #081b3b),
+    linear-gradient(
+      105deg,
+      color-mix(in srgb, var(--visitor) 68%, transparent),
+      transparent 36%,
+      transparent 64%,
+      color-mix(in srgb, var(--host) 68%, transparent)
+    ),
+    url('/park.png') center 55% / cover;
+}
+.matchPreview .kickoff {
+  font-size: 13px;
+}
+.matchPreview .kickoff .stage {
+  border-radius: 3px;
+  transform: skewX(-6deg);
+}
+.matchPreview .faceoff {
+  position: relative;
+  isolation: isolate;
+  padding-top: 7px;
+}
+.matchPreview .franchise {
+  gap: 2px;
+  justify-content: center;
+  align-content: center;
+}
+.crestFrame {
+  isolation: isolate;
+  position: relative;
+}
+.crestFrame:before {
+  content: '';
+  position: absolute;
+  inset: 4% -35%;
+  z-index: -1;
+  background: radial-gradient(ellipse, var(--club) 0%, transparent 68%);
+  opacity: 0.8;
+}
+.matchPreview .crest {
+  width: 105px;
+  max-width: none;
+  filter: drop-shadow(0 4px 6px #03102bbb);
+}
+.matchPreview .versusMark {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  min-width: 112px;
+  gap: 4px;
+  margin-bottom: 26px;
+}
+.matchPreview .versusMark small {
+  font-size: 10px;
+  display: block;
+  color: white;
+  text-shadow: 0 1px 4px #071837;
+}
+.matchPreview .versusMark small b {
+  display: block;
+  font-size: 13px;
+  text-shadow:
+    0 1px 4px #071837,
+    0 1px 8px #071837;
+}
+.matchPreview .versusMark em {
+  font-size: clamp(50px, 4.4vw, 64px);
+  letter-spacing: -0.035em;
+}
+.starterBand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  margin-top: 8px;
+  padding: 4px 14px 4px 4px;
+  border: 1px solid #c4e2ff40;
+  border-radius: 8px;
+  background: #04132ccc;
+  min-width: 161px;
+  text-shadow: none;
+}
+.starterBand .face {
+  height: 44px;
+  border-radius: 5px;
+}
+.starterBand small {
+  font-size: 10px;
+  white-space: nowrap;
+  color: #bcd5f8;
+}
+.starterBand strong {
+  display: block;
+  font-size: 15px;
+}
+.matchPreview .nextActions {
+  gap: 8px;
+  padding: 12px 18px 18px;
+}
+.matchPreview .go {
+  gap: 6px;
+  font-size: 15px;
+}
+.matchPreview .fast {
+  flex: 1.58;
+}
+.matchPreview .focusPlay {
+  flex: 1.15;
+}
+.matchPreview .go.yellow {
+  font-size: 16px;
+}
+.go.directPlay,
+.go.focusPlay {
+  border: 1px solid #4384d2;
+  background: linear-gradient(#1361c5, #0c4797);
+  box-shadow: inset 0 -2px #033774;
+}
+.go.focusPlay {
+  color: #ffde52;
+  border-color: #8496b4;
+  background: linear-gradient(#183967, #122c51);
+  box-shadow: none;
+}
+.go.focusPlay svg {
+  fill: #ffe265;
+}
+.tableSwitch {
+  display: flex;
+  gap: 3px;
+  background: #eef3fc;
+  border-radius: 8px;
+  padding: 3px;
+  margin-right: auto;
+  margin-left: 5px;
+}
+.tableSwitch button {
+  font-size: 12px;
+  min-width: 32px;
+  height: 23px;
+  border-radius: 5px;
+  color: var(--gray);
+}
+.tableSwitch button.active {
+  background: #125fc7;
+  color: white;
+  box-shadow: 0 2px 4px #0924484d;
+}
+#office .homeGrid .ranks table {
+  min-height: 300px;
+}
+#office .homeGrid .ranks .scrollTable {
+  flex: 1;
+  display: grid;
+}
+.homeGrid .ranks {
+  display: flex;
+  flex-direction: column;
+}
+#office .ranks.hasCS tbody tr:nth-child(-n + 3) td:first-child {
+  color: #0c67c3;
+  font-weight: 900;
+}
+#office .ranks.hasCS tbody tr:first-child td:first-child {
+  color: #a56b06;
+}
+.takeOver {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 var(--pad);
+  padding: 11px 0;
+}
+.takeOver button {
+  min-height: 38px;
+  padding: 6px 14px;
+  flex: 1;
+  border-radius: 7px;
+  background: var(--blue);
+  color: white;
+  font-size: 14px;
+}
+.takeOver button:last-child {
+  background: #18385f;
+  color: #ffde52;
+}
+.takeOver span {
+  font-size: 14px;
+  color: var(--blue);
+  margin-right: 5px;
+}
+.gridDays .controlled:after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffce28;
+  outline: 1px solid #8d6a12;
+}
+#office .latest .userCredit {
+  margin: 0;
+  color: #155dbc;
+  gap: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .freshResult {
+    animation: answerIn 0.32s ease-out;
+  }
+  .matchPreview .franchise:first-child .crestFrame {
+    animation: crestIn 0.43s ease-out;
+  }
+  .matchPreview .franchise:last-child .crestFrame {
+    animation: crestIn 0.43s ease-out;
+    --slide: 16px;
+  }
+  .pickHero .crest {
+    animation: crestIn 0.28s ease-out;
+  }
+  .clubStars > div {
+    animation: answerIn 0.28s ease-out;
+  }
+  .entryMenu,
+  .batterPick,
+  .benchHead {
+    animation: answerIn 0.26s ease-out;
+  }
+  .go,
+  .clubChoices button,
+  .matchday,
+  .takeOver button,
+  .entryGrid button {
+    transition:
+      transform 0.15s,
+      filter 0.15s;
+  }
+  @media (hover: hover) {
+    .go:not(:disabled):hover,
+    .matchday:hover,
+    .takeOver button:hover,
+    .entryGrid button:hover {
+      transform: translateY(-2px);
+      filter: brightness(1.08);
+    }
+  }
+  .go:not(:disabled):active,
+  .entryGrid button:active,
+  .takeOver button:active {
+    transform: translateY(1px);
+  }
+}
+@keyframes answerIn {
+  from {
+    opacity: 0.35;
+    transform: translateY(6px);
+  }
+}
+@keyframes crestIn {
+  from {
+    opacity: 0.45;
+    transform: translateX(var(--slide, -16px)) scale(0.86);
+  }
+}
+@media (max-width: 1130px) {
+  .mast:has(.seasonMeter) {
+    gap: 26px;
+  }
+  .mast .summary {
+    gap: 16px;
+  }
+  .mast .pl {
+    padding-left: 20px;
+  }
+  .seasonMeter {
+    display: none;
+  }
+  .matchPreview .go,
+  .matchPreview .go.yellow {
+    font-size: 14px;
+  }
+  .matchPreview .nextActions {
+    gap: 6px;
+    padding: 12px 12px 14px;
+  }
+  .matchPreview .go svg:not(.fast .go:last-child svg) {
+    display: none;
+  }
+  .starterBand {
+    min-width: 135px;
+    padding-right: 8px;
+    gap: 6px;
+  }
+  .starterBand .face {
+    height: 38px;
+  }
+  .starterBand strong {
+    font-size: 14px;
+  }
+  .matchPreview .versusMark {
+    min-width: 85px;
+  }
+  .matchPreview .franchise b {
+    font-size: 16px;
+  }
+  .takeOver span {
+    display: none;
+  }
+}
+@media (min-width: 821px) and (max-width: 1040px) {
+  .tableSwitch {
+    margin-left: 0;
+  }
+  .tableSwitch button {
+    min-width: 24px;
+  }
+  .homeGrid .ranks .strip {
+    padding: 0 12px;
+  }
+  .homeGrid .ranks .strip h2 {
+    font-size: 15px;
+    letter-spacing: 0;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .homeGrid .ranks .more {
+    font-size: 12px;
+    padding-left: 0;
+  }
+  .homeGrid .ranks .strip h2 svg {
+    display: none;
+  }
+  .matchPreview .versusMark {
+    min-width: 66px;
+  }
+  .matchPreview .versusMark small b {
+    font-size: 10px;
+  }
+  .matchPreview .go,
+  .matchPreview .go.yellow {
+    font-size: 13px;
+  }
+  .matchPreview .franchise b {
+    font-size: 14px;
+  }
+}
+@media (max-width: 820px) {
+  #office .homeGrid .ranks table {
+    min-height: 0;
+  }
+  .mast:has(.seasonMeter) {
+    gap: 10px;
+  }
+  #office .latest .userCredit {
+    display: none;
+  }
+  .matchPreview .franchise b {
+    font-size: 17px;
+  }
+  .matchPreview .crest {
+    width: 90px;
+  }
+  .matchPreview .versusMark em {
+    font-size: 48px;
+  }
+  .starterBand .face {
+    height: 36px;
+  }
+}
+@media (max-width: 740px) {
+  .mast .pl {
+    padding-left: 0;
+  }
+  .takeOver button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .takeOver span {
+    display: none;
+  }
+}
+@media (max-width: 550px) {
+  .matchPreview .franchise b {
+    font-size: clamp(11px, 3.35vw, 16px);
+  }
+  .matchPreview .crest {
+    width: clamp(65px, 20vw, 88px);
+  }
+  .matchPreview .park {
+    padding-inline: 9px;
+  }
+  .matchPreview .kickoff {
+    font-size: 11px;
+  }
+  .matchPreview .versusMark {
+    min-width: 60px;
+    margin-bottom: 34px;
+  }
+  .matchPreview .versusMark em {
+    font-size: 34px;
+  }
+  .matchPreview .versusMark small {
+    max-width: 62px;
+    line-height: 1.35;
+  }
+  .matchPreview .versusMark small b {
+    font-size: 10px;
+  }
+  .matchPreview .fast {
+    flex: 1 0 100%;
+  }
+  .matchPreview .go,
+  .matchPreview .go.yellow {
+    font-size: 13px;
+    min-height: 42px;
+  }
+  .matchPreview .go.yellow {
+    font-size: 15px;
+  }
+  .matchPreview .go svg:not(.fast .go:last-child svg) {
+    display: block;
+    width: 16px;
+  }
+  .matchPreview .nextActions {
+    padding: 9px 11px 13px;
+    gap: 7px;
+  }
+  .starterBand {
+    min-width: 0;
+    max-width: 100%;
+    gap: 5px;
+    padding: 3px 6px 3px 3px;
+    margin-top: 5px;
+  }
+  .starterBand small {
+    font-size: 9px;
+    display: block;
+  }
+  .starterBand strong {
+    font-size: 12px;
+  }
+  .starterBand .face {
+    height: 32px;
+  }
+}
+@media (max-width: 380px) {
+  .matchPreview .go svg:not(.fast .go:last-child svg) {
+    display: none;
+  }
+  .starterBand small {
+    font-size: 8px;
+  }
+  .starterBand .face {
+    height: 27px;
+  }
+  .starterBand strong {
+    font-size: 11px;
+  }
+  .matchPreview .versusMark {
+    min-width: 48px;
+  }
+  .matchPreview .versusMark small {
+    max-width: 51px;
+  }
+  .tableSwitch {
+    margin-left: 0;
+  }
+  .tableSwitch button {
+    min-width: 23px;
+  }
+  .ranks .strip h2 {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 365px) {
+  #office .homeGrid .ranks .strip h2 {
+    font-size: 13px;
+    letter-spacing: 0;
+    gap: 4px;
+  }
+  #office .homeGrid .ranks .strip h2 svg {
+    display: none;
+  }
+}
+
+.latest .keyPlay {
+  color: var(--ink);
+  font-size: 13px;
+}
+.latest .keyPlay strong {
+  color: #0757b8;
+  margin-right: 6px;
+}
+@media (max-width: 1150px) {
+  .latest:has(.keyPlay) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .latest .keyPlay {
+    order: 1;
+    flex: 1 0 100%;
+    text-align: left;
+    font-size: 12px;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 821px) and (max-width: 900px) {
+  .seven {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .seven .matchday {
+    min-width: 0;
+    padding-inline: 3px;
+  }
+  .seven .matchday b {
+    gap: 4px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .matchPreview .nextActions .go svg:not(.fast .go:last-child svg) {
+    display: none !important;
+  }
+}
+.dbody > .boxMoment {
+  margin-block: 14px;
+}
+
+.playStyles,
+.playStyles span,
+.openingMatch {
+  display: flex;
+  align-items: center;
+}
+.playStyles {
+  gap: 18px;
+  color: #234674;
+  font-size: 14px;
+  font-weight: 700;
+}
+.playStyles span {
+  gap: 6px;
+}
+.playStyles svg {
+  color: var(--blue);
+}
+.openingMatch {
+  gap: 10px;
+  justify-content: center;
+  background: #122f55;
+  margin: 0 22px;
+  border: 1px solid #ffffff20;
+  border-radius: 7px;
+  padding: 7px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.openingMatch span {
+  color: #ffdc4c;
+}
+@media (min-width: 861px) {
+  .signClub {
+    grid-template-rows: 1fr auto auto auto;
+  }
+  .signClub .pickHero {
+    background-size: cover;
+    background-position: center;
+    background-image:
+      linear-gradient(180deg, #05183996, transparent 30%, #04183d5c 50%, #081b3b 99%),
+      radial-gradient(ellipse, color-mix(in srgb, var(--club) 68%, transparent), transparent 65%),
+      url('/park.png');
+  }
+}
+@media (max-width: 860px) {
+  .playStyles {
+    display: none;
+  }
+  .openingMatch {
+    grid-column: 2;
+    margin: 10px 10px 0;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .signClub .pickHero {
+    grid-row: span 3;
+  }
+}
+@media (max-width: 640px) {
+  .signClub .pickHero {
+    grid-row: auto;
+  }
+  .openingMatch {
+    grid-column: auto;
+    margin: 4px 13px 0;
+    padding: 4px 0;
+    font-size: 11px;
+  }
+}
+@media (max-width: 640px) and (max-height: 740px) {
+  .openingMatch {
+    display: none;
+  }
+}

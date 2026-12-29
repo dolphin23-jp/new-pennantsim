@@ -1,0 +1,284 @@
+/* TV graphics are outside #overlay, which is repainted during each play. */
+.broadcast {
+  --air-dark: color-mix(in srgb, var(--tint) 44%, #071737);
+  position: absolute;
+  right: var(--margin);
+  bottom: clamp(76px, 10vh, 112px);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  color: white;
+  font-size: clamp(12px, 1.05vw, 19px);
+  line-height: 1.25;
+  filter: drop-shadow(0 4px 7px #06122d7a);
+  animation: airIn var(--duration) both;
+}
+.broadcast.atPlate {
+  width: min(29em, 38vw);
+}
+.airCaption,
+.airPlayer,
+.airBoard,
+.airStats,
+.airName {
+  display: flex;
+  align-items: center;
+}
+.airCaption {
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(112deg, var(--tint), var(--air-dark));
+  font-size: 1.03em;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  box-shadow: inset 0 1px #ffffff5e;
+}
+.airCaption strong {
+  background: linear-gradient(#fff08d, var(--gold));
+  padding: 0.42em 1.65em 0.45em 0.9em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.9em) 100%, 0 100%);
+  color: #091938;
+}
+.airCaption span {
+  padding: 0 0.75em 0 0.32em;
+  text-shadow: 0 1px 3px #001836;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.airPlayer,
+.airBoard {
+  position: relative;
+  background:
+    linear-gradient(
+      111deg,
+      transparent 60%,
+      #ffffff0d 60% 66%,
+      transparent 66% 71%,
+      #ffffff08 71% 74%,
+      transparent 74%
+    ),
+    linear-gradient(115deg, #122a52 0%, #071530f8 62%, var(--air-dark));
+  border-bottom: 0.25em solid var(--tint);
+  border-radius: 0 0 6px 6px;
+  overflow: hidden;
+}
+.airPlayer::after,
+.airScore .airBoard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 42%, #fff3, transparent 58%);
+  animation: airShine 630ms ease-out both;
+}
+.airPlayer {
+  gap: 0.8em;
+  padding-right: 0.6em;
+}
+.airPlayer .face {
+  height: 5.7em;
+  clip-path: polygon(0 0, 100% 0, 89% 100%, 0 100%);
+}
+.airPlayer .crest {
+  width: 4.1em;
+  margin-left: auto;
+}
+.airName {
+  font-size: 1.5em;
+  gap: 0.42em;
+  font-weight: 900;
+}
+.airName b {
+  color: var(--gold);
+  font: italic 900 1.1em/1 var(--latin);
+}
+.airName small {
+  font-size: 0.61em;
+  color: #c1d5f0;
+}
+.airStats {
+  margin-top: 0.44em;
+  font-size: 0.86em;
+  color: #d4e5ff;
+  gap: 0.7em;
+}
+.airStats b {
+  font: 800 1.53em/1 var(--latin);
+  color: white;
+  margin-left: 0.16em;
+}
+.airStats span + span {
+  padding-left: 0.7em;
+  border-left: 1px solid #ffffff40;
+}
+.airBoard {
+  padding: 0.48em 0.8em;
+  gap: 0.58em;
+  font-size: 1.14em;
+}
+.airBoard .crest {
+  width: 2.95em;
+}
+.airBoard i {
+  font-size: 1.1em;
+  color: #c3d5ef;
+  font-style: normal;
+}
+.airBoard b {
+  font: italic 900 2.4em/1 var(--latin);
+  min-width: 1em;
+  text-align: center;
+}
+.airBoard .airPoint {
+  color: var(--gold);
+  animation: airRun 460ms ease-out both;
+}
+@keyframes airIn {
+  0% {
+    opacity: 0;
+    transform: translateX(18px);
+    clip-path: inset(0 0 0 100%);
+  }
+  7%,
+  91% {
+    opacity: 1;
+    transform: translateX(0);
+    clip-path: inset(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(7px);
+    clip-path: inset(0);
+  }
+}
+@keyframes airShine {
+  from {
+    transform: translateX(70%);
+  }
+  to {
+    transform: translateX(-70%);
+  }
+}
+@keyframes airRun {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (max-width: 960px), (max-height: 600px) {
+  .broadcast {
+    bottom: 62px;
+    font-size: 11px;
+  }
+  .broadcast.atPlate {
+    width: min(29em, 38vw);
+  }
+}
+@media (max-width: 900px) {
+  .airPlayer .crest {
+    display: none;
+  }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .broadcast {
+    right: 50%;
+    translate: 50% 0;
+    bottom: 52px;
+  }
+  .broadcast.atPlate {
+    width: min(29em, calc(100vw - 24px));
+  }
+  .airPlayer .face {
+    height: 4.8em;
+  }
+  .airPlayer .crest {
+    display: block;
+    width: 3em;
+  }
+  .longBall .broadcast,
+  .closeup .broadcast {
+    bottom: 100px;
+  }
+}
+@media (max-width: 740px) and (orientation: landscape), (max-height: 600px) {
+  .broadcast {
+    font-size: 10px;
+    bottom: 52px;
+  }
+
+  .airName small {
+    display: none;
+  }
+  .airPlayer .face {
+    height: 4.6em;
+  }
+  .airPlayer .crest {
+    display: none;
+  }
+  .airStats {
+    margin-top: 0.26em;
+  }
+  .airBoard .crest {
+    width: 2.1em;
+  }
+  .airBoard b {
+    font-size: 1.9em;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 740px) {
+  .broadcast.atPlate {
+    width: auto;
+  }
+}
+@media (max-width: 620px) and (orientation: landscape) {
+  .airBoard .crest {
+    display: none;
+  }
+  .airBoard {
+    gap: 0.36em;
+  }
+}
+@media (max-width: 740px) and (orientation: portrait) and (max-height: 680px) {
+  .broadcast.atPlate {
+    top: 82px;
+    bottom: auto;
+  }
+  .longBall .broadcast,
+  .closeup .broadcast {
+    bottom: 87px;
+    display: flex;
+    align-items: stretch;
+  }
+  .longBall .airCaption,
+  .closeup .airCaption {
+    border-radius: 5px 0 0 5px;
+  }
+  .longBall .airCaption span,
+  .closeup .airCaption span {
+    display: none;
+  }
+  .longBall .airBoard,
+  .closeup .airBoard {
+    border-radius: 0 5px 5px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .broadcast,
+  .airPlayer::after,
+  .airScore .airBoard::after,
+  .airBoard .airPoint {
+    animation: none;
+  }
+  .airPlayer::after,
+  .airScore .airBoard::after {
+    display: none;
+  }
+}

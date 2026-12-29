@@ -2,8 +2,8 @@ import { current, type Season } from './engine';
 import { icon, portrait } from './art';
 import type { Office } from './office';
 import { episodes } from './story';
-import { pitches, gameLabel, select } from './hud';
-import { leagueTable } from './pennant';
+import { pitches, select } from './hud';
+import { finalScore, handsLine } from './finalScore';
 export interface Save {
   picking?: boolean;
   season: Season;
@@ -101,43 +101,9 @@ export function story(save: Save, id?: number) {
   );
 }
 
-export function result(save: Save) {
-  const s = save.season,
-    g = s.game,
-    { home, away } = current(s);
-  const margin = (g.runs[0] - g.runs[1]) * (away.id === 0 ? 1 : -1);
-  if (s.postseason)
-    return page(
-      gameLabel(s) + '試合終了',
-      `<div class="final"><h3>${margin > 0 ? '勝利！' : margin === 0 ? '引き分け' : '敗戦'}</h3>${away.city}　${g.runs.join(' − ')}　${home.city}</div><div class="scrollTable">${lines(s)}</div>${row('log', '試合記録')}${cta('playoffs', 'ポストシーズンに戻る')}`,
-    );
-  const rank = leagueTable(s).findIndex((t) => t.id === 0) + 1;
-  const last = s.day === s.schedule.length - 1;
-  const decision = s.schedule[s.day][0].pitching;
-  const t = s.teams[0];
-  page(
-    gameLabel(s) + '第' + (s.day + 1) + '戦　試合終了',
-    `<div class="final"><h3>${margin > 0 ? '勝利！' : margin === 0 ? '引き分け' : '敗戦'}</h3>${away.city}　${g.runs[0]} − ${g.runs[1]}　${home.city}</div>
- ${lines(s)}
- ${decision?.win ? '<p class="pitchingNotes">勝　' + decision.win + '　敗　' + decision.loss + (decision.save ? '　S　' + decision.save : '') + '</p>' : ''}
- <h4>${last ? '最終結果' : '現在の成績'}　${rank === 1 && last ? 'リーグ優勝！' : rank + '位'}　${t.wins}勝 ${t.losses}敗 ${t.draws}分</h4>
- <h4>他球場の結果</h4>
- ${s.schedule[s.day]
-   .slice(1)
-   .map(
-     (f) =>
-       '<p>' +
-       s.teams[f.away].city +
-       '　' +
-       f.runs?.join(' − ') +
-       '　' +
-       s.teams[f.home].city +
-       '</p>',
-   )
-   .join('')}
- ${row('log', '試合記録')}
- ${cta('home', last ? 'シーズン総括へ' : 'ペナントに戻る')}`,
-  );
+export function result(save: Save, note = '') {
+  const { heading, content } = finalScore(save, lines(save.season), note);
+  page(heading, content);
 }
 export function panel(name: string, save: Save, kind: string) {
   const s = save.season;
@@ -181,6 +147,8 @@ export function panel(name: string, save: Save, kind: string) {
       page(
         '試合記録',
         lines(s) +
+          handsLine(s.game.handsOn) +
+          (s.game.over ? row('result', '試合結果に戻る') : '') +
           '<h4>試合経過　新しい順</h4>' +
           (s.game.log
             .slice()
@@ -193,6 +161,7 @@ export function panel(name: string, save: Save, kind: string) {
       page(
         'オート進行',
         '<p>現在のカウントからシミュレーションで進めます。</p>' +
+          row('appear', '自操作の出番を選ぶ', 'チャンス・選手指定など') +
           row('sim-atBat', 'この打席を終える') +
           row('sim-half', '攻守交代まで進める') +
           row('sim-game', '試合終了まで進める'),
@@ -214,8 +183,11 @@ export function panel(name: string, save: Save, kind: string) {
  <h4>オフシーズン</h4><p>成長や引退を確認してから、下位球団から順に2巡の新人ドラフトを行います。さらにFAを1人獲得できます。登録枠は22人。契約する場合は代わりに退団する選手を選びます。資金不足で既存選手と契約を更新できない場合は育成選手が昇格します。</p>
  <h4>監督采配</h4>
  <p>打席ごとに指示を出せます。攻撃では送りバントや盗塁、守備では三振狙いや投手交代など、状況に合った作戦を選びましょう。「おまかせ」ならその打席を選手に任せます。</p>
- <h4>プレイ</h4>
- <p>自分で打撃・投球・走塁を操作します。守備は標準でオートです。試合途中でも「監督采配」と「プレイ」を切り替えられます。</p>
+ <h4>出番を選ぶ</h4>
+ <p>チャンスとピンチでは、走者が二塁か三塁にいる打席まで自動で進みます。「選手を指定」はスタメンを1人選んでその選手の打席から操作します。条件に合う場面がなければ試合は終了します。</p>
+ <p>「この打席だけ」なら現在のカウントから操作し、打席後に監督采配に戻れます。「攻撃のみ」「投球のみ」は反対の回を自動で進めます。操作中も「出番を選ぶ」から切り替えられます。</p>
+ <h4>自操作</h4>
+ <p>自分で打撃・投球・走塁を操作します。守備は標準でオートです。試合途中でも「監督采配」と「自操作」を切り替えられます。</p>
  <h4>球団だより</h4>
  <p>選手たちの日常を描く今季限定の読み物です。読まずに進めても、試合結果や選手の能力に影響はありません。</p>
  <h4>打撃</h4><p>黄色のボタンかスペースキーで投球開始。マウス・ドラッグ・矢印キーで黄色いカーソルを白い着弾点に合わせます。白い輪が縮みきる瞬間に、画面をタップするか、もう一度ボタンかスペースキーでスイング。見送るなら何も押しません。</p>

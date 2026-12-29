@@ -1,3 +1,4 @@
+import { handsLine, turningPoint } from './finalScore';
 import { started, type Season } from './engine';
 import { currentSeries, type Postseason, type Series } from './postseason';
 import { heroLogo, leagueName, stadium } from './franchise';
@@ -55,7 +56,7 @@ export function postBoard(s: Season, post: Postseason, summary = false) {
         ? button('year-review', 'シーズン総括', 'go') +
           button('playoffs', 'ポストシーズンへ' + icon('ChevronRight', 17), 'go yellow')
         : `${button('post-game', icon('FastForward', 18) + (started(live) ? '試合終了まで' : '1試合進める'), 'go yellow')}
-    ${own ? button('bench', icon('ClipboardList', 18) + '監督采配', 'go') + button('play', icon('Gamepad2', 18) + 'プレイ', 'go') : canPlay(post) ? button('post-owner', '自球団の試合まで', 'go') : ''}
+    ${own ? button('bench', icon('ClipboardList', 18) + '監督采配', 'go') + button('play', icon('Gamepad2', 18) + (started(live) ? '操作再開' : '自操作'), 'go directPlay') + button('appear', icon('Zap', 16) + '出番を選ぶ', 'go focusPlay') : canPlay(post) ? button('post-owner', '自球団の試合まで', 'go') : ''}
     ${active.stage !== 'japan' ? button('post-stage', 'このステージ終了まで', 'go') : ''}
     ${button('post-all', '日本一決定まで', 'go')}`
     }</div>`;
@@ -75,7 +76,7 @@ export function postScore(s: Season, post: Postseason, n: number, i: number) {
   page(
     stageName(r) + '　第' + (i + 1) + '戦',
     `<div class="final">${s.teams[f.away].city}　${f.runs.join(' − ')}　${s.teams[f.home].city}</div><p>${f.date}　${stadium(s.teams[f.home])}</p><div class="scrollTable">${lines({ ...s, day: 0, schedule: [[f]], game: { ...s.game, over: true, runs: f.runs, hits: f.hits, lines: f.lines } })}</div>
-   ${f.pitching?.win ? '<p>勝　' + f.pitching.win + '　敗　' + f.pitching.loss + (f.pitching.save ? '　S　' + f.pitching.save : '') + '</p>' : ''}`,
+   ${turningPoint(s, f)}${handsLine(f.handsOn)}${f.pitching?.win ? '<p>勝　' + f.pitching.win + '　敗　' + f.pitching.loss + (f.pitching.save ? '　S　' + f.pitching.save : '') + '</p>' : ''}`,
   );
 }
 export function archivePost(s: Season, series: Series[]) {

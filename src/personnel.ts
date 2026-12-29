@@ -8,7 +8,7 @@ import {
   setFocus,
   type Focus,
 } from './academy';
-import { portrait } from './art';
+import { icon, portrait } from './art';
 import { button, title, money } from './widgets';
 import { innings, allPlayers, batterAverage as avg, pitcherEra as era, payroll } from './ledger';
 import { modal, page, type Save } from './panels';
@@ -132,6 +132,7 @@ function detail(p: Player, o: Office, lock: boolean, t: Team) {
     `<div class="chapter">${portrait(true, isPitcher(p), p.number, t.clubId ?? t.id)}<div><small>#${p.number}　${p.position}　${pro.age}歳</small><h3>${p.name}</h3>年俸　${money(pro.salary)}</div></div>
  <h4>総合 ${overall(p)}　潜在力 ${pro.ceiling}　${p.injury ? '全治あと' + p.injury + '試合' : '体力 ' + (100 - (p.fatigue ?? 0))}</h4>${bars(p)}
  <p>${o.year}年　${line(p)}</p>
+ ${!lock && t.batters.includes(p) ? button('take-batter-' + p.number, icon('Gamepad2', 19) + 'この選手の打席まで進めて自操作', 'row profilePlay') : ''}
  <h4>育成方針</h4>
  <div class="focusButtons">${training(p)
    .map((f) =>

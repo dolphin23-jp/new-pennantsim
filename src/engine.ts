@@ -1,3 +1,4 @@
+import type { Entry } from './entry';
 import { makeTeams } from './data/clubs';
 
 /** All state is JSON-safe. Team 0 is the user. Score tuples are [away, home]. */
@@ -59,7 +60,28 @@ export interface Team {
 
 export type Score = [number, number];
 
+export interface HandsOn {
+  pitches: number;
+  batting: number;
+  pitching: number;
+  hits: number;
+  rbi: number;
+  strikeouts: number;
+}
+/** The most recent scoring play that tied the game or changed the lead.
+ * Snapshot the name and number, since rosters can change before a recap. */
+export interface KeyPlay {
+  inning: number;
+  top: boolean;
+  number: number;
+  name: string;
+  label: string;
+  runs: number;
+  call: string;
+}
 export interface Fixture {
+  keyPlay?: KeyPlay;
+  handsOn?: HandsOn;
   interleague?: boolean;
   round?: string;
   away: number;
@@ -97,6 +119,9 @@ interface Staff {
 }
 
 export interface Game {
+  entry?: Entry;
+  /** Live pitches faced and thrown, with results on the deciding pitch. */
+  handsOn?: HandsOn;
   inning: number;
   top: boolean;
   outs: number;
@@ -760,6 +785,17 @@ function settle(s: Season, fixture: Fixture) {
   }
 }
 
+/** Describe a scoring play from the score immediately before it. */
+export function scoreCall(g: Game, runs: number) {
+  const lead = (g.runs[0] - g.runs[1]) * (g.top ? 1 : -1);
+  if (lead + runs === 0) return '同点';
+  if (lead + runs < 0) return '反撃';
+  if (!g.top && g.inning >= 9) return 'サヨナラ';
+  if (lead < 0) return '逆転';
+  if (lead > 0) return '追加点';
+  return g.runs[0] === 0 ? '先制' : '勝ち越し';
+}
+
 function record(
   s: Season,
   fixture: Fixture,
@@ -845,6 +881,18 @@ function record(
     pitcher.control = rating(pitcher.control, 1);
   if (code !== 'DP') batter.rbi += runs;
   chargeRuns(g, offense, defense, before, runs);
+  const deficit = g.runs[1 - side] - g.runs[side];
+  if (runs && deficit >= 0 && runs >= deficit && (offense.id === 0 || defense.id === 0)) {
+    fixture.keyPlay = {
+      inning: g.inning,
+      top: g.top,
+      number: batter.number,
+      name: batter.name,
+      label,
+      runs,
+      call: scoreCall(g, runs),
+    };
+  }
   g.runs[side] += runs;
   g.lines[side][g.inning - 1] += runs;
   g.log.push(
@@ -920,8 +968,32 @@ function simulate(
       }
     }
     const play = matchup(s, fixture);
+    const { hits, rbi } = play.batter,
+      { k } = play.pitcher;
     const code = resolvePitch(s, play, delivery?.input, tactic);
     result = record(s, fixture, play, code, delivery?.outcome, tactic);
+    // Credit only pitches actually delivered via the hands-on controls.
+    // The CPU, bench tactics and a discarded preview cannot claim a play.
+    if (delivery && (fixture.home === 0 || fixture.away === 0)) {
+      const tally = (g.handsOn ??= {
+        pitches: 0,
+        batting: 0,
+        pitching: 0,
+        hits: 0,
+        rbi: 0,
+        strikeouts: 0,
+      });
+      tally.pitches++;
+      if (play.batting) {
+        tally.batting++;
+        tally.hits += play.batter.hits - hits;
+        tally.rbi += play.batter.rbi - rbi;
+      } else {
+        tally.pitching++;
+        tally.strikeouts += play.pitcher.k - k;
+      }
+    }
+
     // Make an opponent's change visible *before* the user starts to swing.
     if (result.atBatOver && !result.over && g.staff && (g.top ? fixture.home : fixture.away) !== 0)
       autoPitching(s, fixture);
@@ -938,6 +1010,7 @@ function playUser(s: Season, mode: AutoMode, delivery?: Delivery, tactic?: Tacti
   const result =
     tactic === 'steal' ? attemptSteal(s, fixture) : simulate(s, fixture, mode, delivery, tactic);
   if (result.over) {
+    if (s.game.handsOn) fixture.handsOn = { ...s.game.handsOn };
     for (const match of others) {
       if (match.runs) continue;
       const cpu = { ...s, game: makeGame() };

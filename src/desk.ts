@@ -33,6 +33,9 @@ import {
 import './desk.css';
 import './club.css';
 import './league.css';
+import './seasonUI.css';
+import { handsLine, turningPoint } from './finalScore';
+import { momentLabel } from './moments';
 import { heroLogo, leagueName, chooser, stadium } from './franchise';
 import { postBoard, postScore, archivePost } from './playoffUI';
 
@@ -57,9 +60,23 @@ function intro(s: Season, o: Office) {
   const team = s.teams[0];
   const played = team.wins + team.losses + team.draws;
   const place = leagueTable(s).findIndex((t) => t.id === 0) + 1;
-  return `<div class="mast">
+  const total = s.schedule.length;
+  const interleague = s.schedule.findIndex(([f]) => f.interleague);
+  const stage = o.post
+    ? o.post.champion !== undefined
+      ? '全日程終了'
+      : 'ポストシーズン'
+    : s.schedule[s.day][0].interleague
+      ? '交流戦'
+      : played === 0
+        ? '開幕戦'
+        : played === total
+          ? '公式戦終了'
+          : 'レギュラーシーズン';
+  return `<div class="mast" style="--club:${team.color}">
  <div class="clubname">${heroLogo(team)}<div><small>${o.year} シーズン　${team.league === undefined ? '旧シーズン' : leagueName(team.league)}　${button('choose', '球団選択' + icon('ChevronDown', 13), 'swapOwner')}</small><h1>${team.name}</h1></div></div>
  <div class="summary"><div class="pl"><strong>${played ? place : '–'}</strong> 位</div><div>${record(team)}<small>勝率 ${pct(team)}　 残り ${s.schedule.length - played}試合</small></div></div>
+ <button class="seasonMeter" data-action="${o.post ? 'playoffs' : 'calendar'}"><span>${stage}<b>${played} / ${total} 試合</b></span><i>${interleague >= 0 ? '<em style="left:' + (100 * interleague) / total + '%;width:' + (100 * 18) / total + '%"></em>' : ''}<b style="width:${(100 * played) / total}%"></b></i></button>
  ${button('front', icon('Wallet', 20) + '<span>球団資金<b>' + money(o.funds) + '</b></span>' + icon('ChevronRight', 16), 'balance')}
  </div>`;
 }
@@ -72,19 +89,34 @@ function matchup(s: Season, o: Office) {
     done = finished(s);
   const club = (t: Team) => {
     const pitcher = t.pitchers[t.starter];
-    return `<div class="franchise">${heroLogo(t)}<b>${t.name}</b>
-    <small>${live ? '登板中' : g.over ? '' : '先発'}　${g.over ? record(t) : pitcher.name}</small></div>`;
+    return `<div class="franchise" style="--club:${t.color}">
+    <div class="crestFrame">${heroLogo(t)}</div>
+    <b>${t.name}</b>
+    ${done ? '<small>' + record(t) + '</small>' : `<div class="starterBand">${portrait(t.id === 0, true, pitcher.number, t.clubId ?? t.id)}<div><small>${live ? '登板中' : '予告先発'}　${pitcher.velocity} km/h</small><strong>${pitcher.name}</strong></div></div>`}</div>`;
   };
+  const rival = opponent(s, f);
+  const previous = s.schedule
+    .slice(0, s.day)
+    .map(([x]) => x)
+    .filter((x) => opponent(s, x).id === rival.id);
+  const wins = previous.filter((x) => resultLabel(x) === '勝').length;
+  const losses = previous.filter((x) => resultLabel(x) === '敗').length;
+  const draw = previous.length - wins - losses;
+  const context = live
+    ? momentLabel(s)
+    : !previous.length
+      ? '今季初対戦'
+      : wins + '勝 ' + losses + '敗' + (draw ? ' ' + draw + '分' : '');
   const remaining = s.schedule.length - s.day;
-  return `<section class="nextGame">
+  return `<section class="nextGame matchPreview" style="--visitor:${away.color};--host:${home.color}">
   <div class="park"><div class="kickoff">
-    <span class="stage">${done ? '公式戦終了' : f.interleague ? '交流戦' : live ? '試合中' : '次の試合'}</span>
+    <span class="stage">${done ? '公式戦終了' : live ? '試合中' : f.interleague ? '交流戦' : s.day === 0 ? '開幕戦' : remaining === 1 ? '最終戦' : '次の試合'}</span>
     <strong>${f.date}</strong><span>第${s.day + 1}戦</span>
     <span>${icon('MapPin', 15)}${stadium(s.teams[f.home])}</span>
   </div>
   <div class="faceoff">${club(away)}
-    <div class="versusMark"><em>${live || done ? g.runs.join('−') : 'VS'}</em>
-    <span>${live ? g.inning + '回' + (g.top ? '表' : '裏') : done ? '試合終了' : away.id === 0 ? 'ビジター' : 'ホーム'}</span></div>
+    <div class="versusMark"><small>${!done && !live && previous.length ? '対戦成績' : ''}${!done ? '<b>' + context + '</b>' : ''}</small><em>${live || done ? g.runs.join('−') : 'VS'}</em>
+    <span>${live ? g.inning + '回' + (g.top ? '表' : '裏') + ' ' + g.outs + '死' : done ? '試合終了' : away.id === 0 ? 'ビジター' : 'ホーム'}</span></div>
     ${club(home)}</div>
   </div>
   <div class="nextActions">
@@ -95,7 +127,7 @@ function matchup(s: Season, o: Office) {
       : '<div class="fast">' +
         button(
           'skip-1',
-          icon('FastForward', 20) + (live ? '試合終了まで進める' : '1試合進める'),
+          icon('FastForward', 20) + (live ? '試合を任せる' : '1試合進める'),
           'go yellow',
         ) +
         '<button class="go yellow" aria-label="まとめて進める" title="まとめて進める" data-action="skipmenu" ' +
@@ -104,7 +136,8 @@ function matchup(s: Season, o: Office) {
         icon('ChevronDown', 20) +
         '</button></div>' +
         button('bench', icon('ClipboardList', 19) + '監督采配', 'go') +
-        button('play', icon('Gamepad2', 20) + 'プレイ', 'go')
+        button('play', icon('Gamepad2', 20) + (live ? '操作再開' : '自操作'), 'go directPlay') +
+        button('appear', icon('Zap', 18) + '出番を選ぶ', 'go focusPlay')
   }
   </div></section>`;
 }
@@ -115,10 +148,18 @@ function ranks(s: Season, full = false, view: number | undefined = s.teams[0].le
   const games = exchange.filter(([f]) => f.runs).length;
   const label = view === 2 && games === 18 ? '交流戦優勝　' + teams[0].name : league + '順位表';
 
+  const switches =
+    !full && view !== undefined
+      ? '<div class="tableSwitch">' +
+        [0, 1]
+          .map((n) => button('watch-' + n, n ? 'パ' : 'セ', view === n ? 'active' : ''))
+          .join('') +
+        '</div>'
+      : '';
   const lead = teams[0].wins - teams[0].losses;
   const counts = yearResults(view === 2 ? { ...s, schedule: exchange } : s);
   const diff = teams.map((t) => counts.find((r) => r.team === t.id)!);
-  return `<section class="paper ranks ${view !== undefined && view !== 2 ? 'hasCS' : ''}">${title('Trophy', label, full ? '' : 'records', '成績一覧')}
+  return `<section class="paper ranks ${view !== undefined && view !== 2 ? 'hasCS' : ''}">${title('Trophy', label, full ? '' : 'records', '成績一覧', switches)}
   <div class="scrollTable"><table><thead><tr><th>順位</th><th>球団</th><th>勝</th><th>敗</th><th>分</th><th>勝率</th><th>差</th>${full ? '<th>得点</th><th>失点</th><th>得失点差</th>' : ''}</tr></thead>
   <tbody>${teams.map((t, i) => `<tr class="${t.id === 0 ? 'ourClub' : ''}"><td>${t.wins + t.losses + t.draws ? i + 1 : '–'}</td><td>${mark(t)}${full ? t.name : t.city}</td><td>${t.wins}</td><td>${t.losses}</td><td>${t.draws}</td><td>${pct(t)}</td><td>${i && t.wins + t.losses + t.draws ? ((lead - t.wins + t.losses) / 2).toFixed(1) : '—'}</td>${full ? '<td>' + diff[i].runsScored + '</td><td>' + diff[i].runsAllowed + '</td><td>' + pctGame(diff[i].runsScored - diff[i].runsAllowed) + '</td>' : ''}</tr>`).join('')}</tbody>
   </table></div>
@@ -165,6 +206,10 @@ function latest(s: Season, start: number) {
   const recapInfo = income
     ? '<span class="revenue">' + rankChange + '収入 ＋' + money(income) + '</span>'
     : '';
+  const play = results.length === 1 ? f.keyPlay : undefined;
+  const moment = play
+    ? `<span class="keyPlay"><strong>${play.inning}回${play.top ? '表' : '裏'}　${play.call}</strong> ${play.name}　${play.label}</span>`
+    : '';
   const summary =
     results.length === 1
       ? '前の試合'
@@ -180,11 +225,19 @@ function latest(s: Season, start: number) {
       ' ' +
       score(s, f) +
       '</span>' +
+      (f.handsOn
+        ? '<small class="userCredit">' +
+          icon('Gamepad2', 16) +
+          '自操作 ' +
+          f.handsOn.pitches +
+          '球</small>'
+        : '') +
+      moment +
       recapInfo +
       '<small>結果詳細 ' +
       icon('ChevronRight', 15) +
       '</small>',
-    'paper latest',
+    'paper latest ' + (start >= 0 ? 'freshResult' : '') + (f.handsOn ? ' liveResult' : ''),
   );
 }
 function notes(save: Save) {
@@ -268,7 +321,9 @@ function calendar(s: Season, o: Office, month: number) {
            ? 'ホーム'
            : 'ビジター') +
        '</span>',
-     (f.interleague ? 'cross ' : '') + (s.day === i ? 'today' : ''),
+     (f.handsOn ? 'controlled ' : '') +
+       (f.interleague ? 'cross ' : '') +
+       (s.day === i ? 'today' : ''),
    );
  }).join('')}</div>
  <p>日付を選ぶと、試合結果の確認や指定日までの自動進行ができます。スコアはビジター、ホームの順です。</p></section>`;
@@ -361,8 +416,9 @@ function bench(s: Season) {
      .join('　 /　 ') || '走者なし'
  }</small></section>
  <div class="benchGrid">
- <section class="paper tactics">${title('ClipboardList', '監督采配　' + hitter, 'play', '自分でプレイ')}
+ <section class="paper tactics">${title('ClipboardList', '監督采配　' + hitter, 'play', '自操作')}
  <div class="contest">${matchup(true)}<em>VS</em>${matchup(false)}</div>
+ <div class="takeOver"><span>${momentLabel(s)}</span>${button('take-once', icon('Gamepad2', 18) + 'この打席を操作') + button('appear', icon('Zap', 16) + '出番を選ぶ')}</div>
  <div class="recentPlay">${last ?? '指示を選ぶと試合が始まります。'}</div>
  <div class="signs">${tactics(s)
    .map((t) =>
@@ -435,7 +491,9 @@ function showDate(s: Season, day: number) {
     page(
       f.date + (f.interleague ? '　交流戦' : '') + '　第' + (day + 1) + '戦',
       topic +
+        turningPoint(s, f) +
         sheet +
+        handsLine(f.handsOn) +
         (report ? '<p>試合後の順位　' + report.rank + '位</p>' : '') +
         (f.pitching?.win
           ? '<p>勝利　' +
@@ -471,8 +529,15 @@ function showDate(s: Season, day: number) {
               'skip-' + (count - 1),
               'この試合の直前まで　' + (count - 1) + '試合進める',
               'row',
+            ) +
+            button(
+              'datePlay-' + day,
+              icon('Gamepad2', 18) + (count - 1) + '試合進めてこの試合を自操作',
+              'row profilePlay',
             )
-          : button('bench', '監督采配', 'row') + button('play', '自分でプレイ', 'row')) +
+          : button('bench', '監督采配', 'row') +
+            button('play', '自操作', 'row') +
+            button('appear', icon('Zap', 18) + '出番を選ぶ', 'row profilePlay')) +
         button('skip-' + count, 'この試合を含めて ' + count + '試合進める', 'primary full'),
     );
   }
@@ -500,13 +565,14 @@ export class Desk {
   winter = new Winter();
   choice = 0;
   league?: number;
+  homeLeague?: number;
   category = 1;
   month = 0;
   offset = 0;
   selected = -1;
   from = -1;
   reset() {
-    this.league = undefined;
+    this.league = this.homeLeague = undefined;
     this.month = this.offset = 0;
     this.personnel = new Personnel();
     this.winter = new Winter();
@@ -548,7 +614,7 @@ export class Desk {
         body =
           '<div class="homeGrid">' +
           matchup(s, o) +
-          ranks(s) +
+          ranks(s, false, this.homeLeague) +
           '</div>' +
           latest(s, this.from) +
           headlines(s, o) +
@@ -574,6 +640,9 @@ export class Desk {
     switch (cmd) {
       case 'pickClub':
         this.choice = n;
+        return true;
+      case 'watch':
+        this.homeLeague = n;
         return true;
       case 'league':
         this.league = n;

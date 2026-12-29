@@ -72,6 +72,7 @@ export class World {
   private stadium = new Stadium();
   private ball = baseball();
   private sun = new T.DirectionalLight(0xfff6e2, 2.15);
+  private daylight = new T.Color(0x2999ed);
   private sky = new T.TextureLoader().load('./sky.png');
   private actors = new Map<string, { model: Athlete; shade: T.Mesh }>();
   private used = new Set<string>();
@@ -116,7 +117,6 @@ export class World {
       new T.HemisphereLight(0xffffff, 0xffe3cd, 2.05),
     );
     this.scene.fog = new T.FogExp2(0x9cd4fa, 0.002);
-    this.scene.background = this.sky;
     // A concrete plaza surrounds the upper deck in the long-shot camera.
     const plaza = new T.Mesh(
       new T.PlaneGeometry(850, 850),
@@ -419,10 +419,12 @@ export class World {
         : live
           ? this.playCam
           : this.batCam);
+    if (!this.cache || shot) {
+      this.scene.background = this.sky.image ? this.sky : this.daylight;
+    }
     if (shot && this.cache) {
       this.cacheKey = '';
       this.stadium.visible = true;
-      this.scene.background = this.sky;
       this.renderer.render(this.scene, camera);
       return;
     }
@@ -451,7 +453,7 @@ export class World {
         this.cacheKey = key;
         const { width, height } = this.renderer.domElement;
         this.cache.setSize(width, height);
-        this.scene.background = this.sky;
+        this.scene.background = this.sky.image ? this.sky : this.daylight;
         this.stadium.visible = true;
         const visible = this.ball.visible;
         this.ball.visible = false;

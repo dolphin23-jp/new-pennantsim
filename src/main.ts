@@ -36,9 +36,12 @@ import { newLeague, finished } from './pennant';
 import { finishPostGame, simulatePost } from './postseason';
 import { button } from './widgets';
 import { makeLeagueTeams } from './data/clubs';
-import { openOffice, completeGame, offseason, readyForMarket, expandLeague } from './office';
+import { skip, openOffice, completeGame, offseason, readyForMarket, expandLeague } from './office';
 import { type Screen, header, deck, select, actionLabel, overlay, pitches } from './hud';
-import { page, panel, modal, story, type Save } from './panels';
+import { introduce, announce, clearPresentation } from './presentation';
+import { playable, enterGame, validEntry, skipOtherSide, exhausted, type Entry } from './entry';
+import { entryMenu, batterMenu, afterTurn, entryHeadline } from './entryUI';
+import { page, panel, modal, story, result, type Save } from './panels';
 import { episodes } from './story';
 import { sound, muteSound } from './audio';
 import { Clip, contactPoint, releaseTime, smooth, slideProgress } from './broadcast';
@@ -156,6 +159,15 @@ let replay: Season | undefined;
 
 let feedbackDuration = 0;
 const windup = 850;
+function stopIntro() {
+  clearPresentation();
+  field?.endWalkUp();
+}
+function walkUp(headline = entryHeadline(s)) {
+  if (s.game.over) return;
+  introduce(s, headline);
+  field.walkUp(current(s).batting);
+}
 function label() {
   const batting = current(s).batting;
   const act = select<HTMLButtonElement>('#act');
@@ -206,6 +218,7 @@ function clearFrame() {
   gauge.hidden = true;
   swingAt = Infinity;
   replay = undefined;
+  turnEnded = false;
 }
 function report(title: string, sub: string, duration = 1150) {
   feedback.innerHTML = '<b>' + title + '</b><span>' + sub + '</span>';
@@ -262,6 +275,7 @@ function action() {
     return;
   }
   if (phase === 'ready') {
+    stopIntro();
     fx('click');
     feedback.className = '';
     elapsed = 0;
@@ -327,6 +341,7 @@ function contact() {
     return;
   }
   const r = pitch(s, input);
+  commitTurn(r.atBatOver);
   const hit = r.code === 'HR' || r.code === 'foul';
   const bad = !batting
     ? precision > 0.86
@@ -387,11 +402,15 @@ function contact() {
   if (f.homer && clip) {
     document.body.classList.add('longBall');
     homerOverlay(replay, clip);
-  } else overlay(s);
+  } else {
+    overlay(s);
+    if (r.runs || r.halfOver) announce(s, replay, r.label, r.runs, r.halfOver);
+  }
   label();
   persist();
 }
 function enterDrill(id: number) {
+  stopIntro();
   clearFrame();
   modal.close();
   const d = drills[id];
@@ -457,6 +476,8 @@ function settlePlay(p: LivePlay) {
     return;
   }
   const r = finishPlay(s, pendingInput!, outcome);
+  commitTurn(r.atBatOver);
+  if (replay && (r.runs || r.halfOver)) announce(s, replay, r.label, r.runs, r.halfOver);
   if (r.runs || outcome.outs > 1) fx('cheer');
   else if (outcome.hitBases) fx('crowd');
   if (field.moving && field.threeD && clip) {
@@ -515,6 +536,51 @@ const keys = new Set<string>();
 let now = performance.now(),
   clock = 0;
 let animating = false;
+// Save a completed single appearance before its replay starts. A reload
+// during the animation must not put the next hitter in the previous role.
+let turnEnded = false;
+function commitTurn(complete: boolean) {
+  turnEnded = complete;
+  const mode = s.game.entry?.mode;
+  if (complete && mode !== 'offense' && mode !== 'defense') delete s.game.entry;
+}
+// The live pitch has already been scored. Decide who controls the next
+// batter only after the ball and replay have finished.
+function finishDelivery() {
+  const entry = replay?.game.entry;
+  const completed = turnEnded;
+  const firstLog = replay?.game.log.length;
+  clearFrame();
+  if (completed && !s.game.over && entry) {
+    if (entry.mode === 'offense' || entry.mode === 'defense') {
+      const side = s.game.top ? 0 : 1;
+      const before = s.game.runs[side];
+      if (skipOtherSide(s)) {
+        stopIntro();
+        feedback.className = '';
+        refresh();
+        if (s.game.over) result(activeSave());
+        else {
+          const runs = s.game.runs[side] - before;
+          const headline =
+            entry.mode === 'offense'
+              ? `自動守備　${runs ? runs + '失点' : '無失点'}`
+              : `自動攻撃　${runs}得点`;
+          walkUp(headline);
+        }
+        return;
+      }
+    } else {
+      stopIntro();
+      feedback.className = '';
+      refresh();
+      afterTurn(s, entry, firstLog);
+      return;
+    }
+  }
+  refresh();
+  if (s.game.over) result(activeSave());
+}
 function tick(time: number) {
   if (screen !== 'play') {
     animating = false;
@@ -556,11 +622,7 @@ function tick(time: number) {
   } else if (phase === 'field' && play) stepPlay(play, dt / 1000);
   if (phase === 'settled' && elapsed > 1050) {
     if (drill >= 0) endDrill();
-    else {
-      clearFrame();
-      refresh();
-      if (s.game.over) panel('result', activeSave(), kind);
-    }
+    else finishDelivery();
   }
   if (phase === 'replay') {
     if (clip) {
@@ -572,6 +634,7 @@ function tick(time: number) {
         homerOverlay(s, clip);
         const runs = 1 + clip.season.game.bases.filter(Boolean).length;
         fx('cheer');
+        announce(s, clip.season, 'ホームラン', runs, false);
         report('HOME RUN', current(clip.season).batter.name + '　+' + runs + '点', 1680);
         feedback.classList.add('homer');
       }
@@ -580,9 +643,7 @@ function tick(time: number) {
       if (elapsed > 115) f.flight = -1;
     }
     if (elapsed > (f.homer ? 3270 : clip ? 840 : 710)) {
-      clearFrame();
-      refresh();
-      if (s.game.over) panel('result', activeSave(), kind);
+      finishDelivery();
     }
   }
   const swingTime = elapsed - swingAt;
@@ -643,7 +704,9 @@ function exitCamera() {
   document.body.classList.remove('touring');
   refresh();
 }
-function goTo(id: Screen) {
+function goTo(id: Screen, entry?: Entry | 'free') {
+  stopIntro();
+  if (screen === 'play' && id !== 'play') delete s.game.entry;
   modal.close();
   keys.clear();
   feedback.className = '';
@@ -673,6 +736,25 @@ function goTo(id: Screen) {
     if (!readyForMarket(save.office, s)) id = save.office.post ? 'playoffs' : 'home';
     else save.office.plan ??= openMarket(s, save.office.year, save.office.funds);
   }
+  if (id === 'play') {
+    if (entry === 'free') delete s.game.entry;
+    else if (entry && validEntry(s, entry)) {
+      if (!enterGame(s, entry)) {
+        // The selected situation never came up. Let the ordinary result
+        // path handle this game, with no extra pitches or days.
+        screen = 'bench';
+        refresh();
+        result(activeSave(), exhausted(entry));
+        return;
+      }
+    } else if (s.game.entry && !validEntry(s, s.game.entry)) delete s.game.entry;
+    if (!entry && skipOtherSide(s) && s.game.over) {
+      screen = 'bench';
+      refresh();
+      result(activeSave());
+      return;
+    }
+  } else if (id === 'bench') delete s.game.entry;
   screen = id;
   if (id === 'play') {
     select('#office').replaceChildren();
@@ -683,6 +765,7 @@ function goTo(id: Screen) {
     }
   }
   refresh();
+  if (id === 'play') walkUp();
   select('#office').scrollTop = 0;
 }
 function show(name: string) {
@@ -694,10 +777,12 @@ function show(name: string) {
   if (phase === 'ready' && name === 'reel' && screen === 'play' && field.threeD) {
     feedback.className = '';
     keys.clear();
+    stopIntro();
     reel = new Replay(field, lastClip, fx);
     return;
   }
   if (phase === 'ready' && name === 'tour') {
+    stopIntro();
     inspect('stadium');
     return;
   }
@@ -787,6 +872,29 @@ function show(name: string) {
   }
   if (phase !== 'ready') {
     toast('一球の判定後に操作できます');
+    return;
+  }
+  if (name === 'appear' || name === 'pickBatter' || name.startsWith('take-')) {
+    const game = s.postseason || !finished(s) ? s : save.office.post?.live;
+    if (!game || !playable(game)) return;
+    stopIntro();
+    if (name === 'appear') return entryMenu(game);
+    if (name === 'pickBatter') return batterMenu(game);
+    const [, mode, number] = name.split('-');
+    if (mode === 'free') return goTo('play', 'free');
+    const entry: Entry = {
+      mode: mode as Entry['mode'],
+      jersey: number === undefined ? undefined : +number,
+    };
+    if (validEntry(game, entry)) goTo('play', entry);
+    return;
+  }
+  if (name.startsWith('datePlay-')) {
+    const day = Number(name.split('-')[1]);
+    if (!s.postseason && Number.isInteger(day) && s.day < day && day < s.schedule.length) {
+      skip(save.office, s, day - s.day);
+      goTo('play', 'free');
+    }
     return;
   }
   if (
@@ -933,6 +1041,8 @@ function show(name: string) {
       goTo('home');
       return;
     case 'sim': {
+      stopIntro();
+      delete s.game.entry;
       modal.close();
       const r = auto(s, a as AutoMode);
       clearFrame();
@@ -1000,6 +1110,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code.startsWith('Arrow')) {
+    field.endWalkUp();
     e.preventDefault();
     keys.add(e.code);
   }
@@ -1028,6 +1139,7 @@ function move(e: PointerEvent) {
   }
   if (phase !== 'ready' && !(phase === 'live' && current(s).batting && swingAt === Infinity))
     return;
+  if (e.buttons) field.endWalkUp();
   const point = field.locate(e.clientX, e.clientY);
   if (Math.abs(point.x) > 2 || Math.abs(point.y) > 2) return;
   f.aim = { x: limit(point.x, -1.43, 1.43), y: limit(point.y, -1.43, 1.43) };

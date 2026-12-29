@@ -1,4 +1,5 @@
 import { current, type Season, type Team } from './engine';
+import { entryLabel } from './entry';
 import { icon, portrait } from './art';
 export const select = <T extends HTMLElement = HTMLElement>(q: string) =>
   document.querySelector<T>(q)!;
@@ -32,7 +33,7 @@ export function header(music: boolean, screen: Screen) {
       : screen === 'play' || screen === 'bench'
         ? nav('home', 'ペナント', 'LayoutDashboard') +
           nav('bench', '監督采配', 'ClipboardList') +
-          nav('play', 'プレイ', 'Gamepad2') +
+          nav('play', '自操作', 'Gamepad2') +
           btn('log', icon('ListOrdered', 18) + '試合記録')
         : nav('home', 'ペナント', 'LayoutDashboard') +
           nav('front', '球団経営', 'Building2') +
@@ -116,6 +117,7 @@ export function overlay(s: Season) {
  <div class="clubs">${scoreRow(away, g.runs[0], g.top)}${scoreRow(home, g.runs[1], !g.top)}</div>
  <div class="counts">${count('B', g.balls)}${count('S', g.strikes)}${count('O', g.outs)}</div></button>
  <div class="location"><button class="orbit" data-action="tour" aria-label="球場カメラ" title="球場カメラ">${icon('Camera', 19)}</button>${icon('Sun', 18)}<span>${gameLabel(s) || s.schedule[s.day][0].date}</span><span>${stadium}</span></div>
+ ${g.over ? '' : btn('appear', icon('Gamepad2', 18) + entryLabel(s) + icon('ChevronDown', 14), 'appearBtn')}
  <div class="simMenu"><button class="sim highlights" data-action="reel">${icon('Clapperboard', 18)}リプレイ</button><button class="sim training" data-action="practice">${icon('Crosshair', 18)}守備・走塁練習</button>
  <button class="sim" data-action="${g.over ? 'result' : 'auto'}">${icon(g.over ? 'Trophy' : 'FastForward', 19)}${g.over ? '試合結果' : 'オート進行'}${icon('ChevronDown', 16)}</button></div>
  <div class="helpHint">${icon(batting ? 'MousePointer2' : 'Crosshair', 16)}${batting ? 'カーソル移動' : 'コース指定'}<kbd>← ↑ ↓ →</kbd></div>`;

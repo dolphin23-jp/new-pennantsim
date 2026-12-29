@@ -42,6 +42,25 @@ function badge(c: Pen, x: number, y: number, text: string, color = gold) {
 }
 export class View {
   tour?: Tour;
+  private entrance?: { start: number; batting: boolean };
+  walkUp(batting: boolean) {
+    if (this.moving && this.threeD) this.entrance = { start: performance.now(), batting };
+  }
+  endWalkUp() {
+    this.entrance = undefined;
+  }
+  // A short live camera cut, interruptible before the first pitch.
+  private entryCamera(): Tour | undefined {
+    if (!this.entrance) return;
+    const { start, batting } = this.entrance;
+    const t = (performance.now() - start) / 1650;
+    if (t >= 1 || !this.moving) {
+      this.endWalkUp();
+      return;
+    }
+    const angle = batting ? 2.63 - 0.28 * t : -0.55 + 0.21 * t;
+    return { subject: batting ? 'batter' : 'pitcher', angle, zoom: 0.79 - 0.12 * t };
+  }
   private world?: World;
   private fallback?: Field;
   private c: Pen;
@@ -210,6 +229,7 @@ export class View {
       this.focus = framing.focus;
       this.viewport = framing.height;
     }
+    const camera = this.tour ?? this.entryCamera();
     this.world?.draw(
       s,
       f,
@@ -219,7 +239,7 @@ export class View {
       play ? (clip?.frames.at(-1) ?? snapshot(play)) : undefined,
       this.viewport,
       this.focus,
-      this.tour,
+      camera,
     );
     if (this.tour) return;
     if (play) {
@@ -228,7 +248,7 @@ export class View {
       const center = this.world.plate(0, 0, w, h),
         edge = this.world.plate(1, 1, w, h);
       this.zone = { ...center, w: (edge.x - center.x) * 2, h: (edge.y - center.y) * 2 };
-      this.reticle(f);
+      if (!camera) this.reticle(f);
     } else this.fallback!.draw(s, f, time);
   }
   private reticle(f: Frame) {

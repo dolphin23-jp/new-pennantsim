@@ -1,3 +1,4 @@
+import { leagueSchedule } from './league';
 import { type Team } from './engine';
 import { makeLeagueTeams } from './data/clubs';
 import { icon, portrait } from './art';
@@ -33,8 +34,12 @@ export const heroLogo = (t: Team) => {
 };
 
 const clubs = makeLeagueTeams();
+const opening = leagueSchedule(clubs, 2026)[0];
 export function chooser(choice: number, fresh: boolean) {
   const t = clubs[choice];
+  const game = opening.find((f) => f.away === choice || f.home === choice)!;
+  const visiting = game.away === choice;
+  const opponent = clubs[visiting ? game.home : game.away];
   const slugger = [...t.batters].sort((a, b) => b.power - a.power)[0],
     ace = t.pitchers[0];
   const member = (p: typeof ace, arm: boolean) =>
@@ -50,9 +55,10 @@ export function chooser(choice: number, fresh: boolean) {
     )
     .join('')}</section>`;
   return `<div class="pickTitle"><div><h1>オーナーになる球団を選択</h1><p>12球団・2リーグ制　年間143試合を戦い、日本一へ。</p></div>
-  ${fresh ? '' : button('home', icon('ChevronLeft', 16) + '現在のシーズンに戻る', 'go')}</div>
+  ${fresh ? `<div class="playStyles"><span>${icon('FastForward', 18)}自動進行</span><span>${icon('ClipboardList', 18)}監督采配</span><span>${icon('Gamepad2', 18)}自操作</span></div>` : button('home', icon('ChevronLeft', 16) + '現在のシーズンに戻る', 'go')}</div>
   <div class="pickGrid">${league(0)}${league(1)}
   <section class="signClub" style="--club:${t.color}"><div class="pickHero"><div class="pickYear">2026 <span>SEASON</span></div>${heroLogo(t)}<div><small>${leagueName(t.league)}</small><h2>${t.name}</h2><span>${icon('MapPin', 16)}${stadium(t)}</span></div></div>
+  <div class="openingMatch"><span>開幕戦</span> ${game.date}　vs ${opponent.city}　${visiting ? 'ビジター' : 'ホーム'}</div>
   <div class="clubStars">${member(slugger, false)}${member(ace, true)}</div>
   ${button('startClub', 'この球団で始める' + icon('ChevronRight'), 'go yellow')}</section></div>`;
 }
