@@ -6,6 +6,9 @@ import { LivePlay, fair, type RunCommand } from './live';
 import { drills, practiceList, startHud, updateHud } from './playHud';
 import {
   auto,
+  manage,
+  started,
+  type Tactic,
   createSeason,
   current,
   nextGame,
@@ -23,8 +26,11 @@ import type { Frame, Point } from './field';
 import type { Tour } from './world';
 import { icon } from './art';
 import { View } from './view';
-import { header, deck, select, actionLabel, overlay, pitches } from './hud';
-import { page, panel, modal, story, team, type Save } from './panels';
+import { Desk } from './desk';
+import { newPennant, finished } from './pennant';
+import { openOffice, completeGame, offseason } from './office';
+import { type Screen, header, deck, select, actionLabel, overlay, pitches } from './hud';
+import { page, panel, modal, story, type Save } from './panels';
 import { episodes } from './story';
 import { sound, muteSound } from './audio';
 import { Clip, contactPoint, releaseTime, smooth, slideProgress } from './broadcast';
@@ -53,17 +59,32 @@ function load(): Save {
         data.season.game.pitchCounts &&
         current(data.season).pitcher &&
         Array.isArray(data.history)
-      )
+      ) {
+        if (!data.office) {
+          data.office = openOffice();
+          data.office.accounted = data.season.day;
+        }
         return data;
+      }
     }
   } catch {
     toast('保存データを読み込めませんでした');
   }
-  return { season: createSeason(), history: [], audio: true, slow: false, assist: true };
+  return {
+    season: newPennant(),
+    office: openOffice(),
+    history: [],
+    audio: true,
+    slow: false,
+    assist: true,
+  };
 }
 const save = load();
 let s = save.season;
+const desk = new Desk();
+let screen: Screen = 'home';
 function persist() {
+  completeGame(save.office, s);
   try {
     localStorage.setItem(KEY, JSON.stringify(save));
   } catch {
@@ -73,10 +94,10 @@ function persist() {
 const fx = (cue: Parameters<typeof sound>[0]) => {
   if (save.audio) sound(cue);
 };
-const field = new View(select<HTMLCanvasElement>('canvas'));
+let field: View;
 if (save.fixedCamera === undefined && matchMedia('(prefers-reduced-motion: reduce)').matches)
   save.fixedCamera = true;
-field.moving = !save.fixedCamera;
+
 let clip: Clip | undefined, lastClip: Clip | undefined, reel: Replay | undefined;
 let lastBounce = 0,
   sliding = false,
@@ -118,14 +139,9 @@ let elapsed = 0,
   precision = 0;
 let kind: PitchKind = pitches[0];
 let replay: Season | undefined;
-let selected = -1;
+
 let feedbackDuration = 0;
 const windup = 850;
-function hasEpisode() {
-  return !finished() && s.day >= episodes(s, save.history)[save.history.length]?.day;
-}
-const finished = () => s.day === s.schedule.length - 1 && s.game.over;
-
 function label() {
   const batting = current(s).batting;
   const act = select<HTMLButtonElement>('#act');
@@ -134,17 +150,24 @@ function label() {
   if (phase === 'live' && batting) select('.helpHint').textContent = '白い輪が縮んだらスイング';
   if (s.game.over) return actionLabel('試合結果', 'ChevronRight');
   if (phase === 'ready')
-    actionLabel(!s.game.pitches ? '試合開始' : batting ? '次の一球' : '投球開始', 'Play');
+    actionLabel(!started(s) ? '試合開始' : batting ? '次の一球' : '投球開始', 'Play');
   else if (phase === 'gauge') actionLabel('リリース', 'Crosshair');
   else if (phase === 'live' && batting) actionLabel('スイング', 'Zap');
   else actionLabel(phase === 'live' ? '投球中' : '判定中', 'CircleDot');
 }
 function refresh() {
-  header(save.audio, hasEpisode());
+  persist();
+  document.body.classList.toggle('in-office', screen !== 'play');
+  header(save.audio, screen);
+  if (screen !== 'play') {
+    desk.draw(save, screen);
+    return;
+  }
+  field ??= new View(canvas);
+  field.moving = !save.fixedCamera;
   overlay(s);
   deck(s, f.power, kind);
   label();
-  persist();
 }
 function clearFrame() {
   play = undefined;
@@ -281,7 +304,7 @@ function contact() {
     f.direction = limit(0.82 * pull + 0.56 * (Math.random() - 0.5), -0.98, 0.98);
     swingAt = elapsed - 142;
     pendingInput = input;
-    play = new LivePlay(s, code, f.direction, contactPoint(f.target));
+    play = new LivePlay(s, code, f.direction, contactPoint(f.target), !save.manualDefense);
     clip = new Clip(replay, play.trajectory, f.kind, speed, { ...f.target });
     clip.record(play);
     fx(play.ground ? 'tap' : 'bat');
@@ -477,7 +500,12 @@ function stepPlay(p: LivePlay, dt: number) {
 const keys = new Set<string>();
 let now = performance.now(),
   clock = 0;
+let animating = false;
 function tick(time: number) {
+  if (screen !== 'play') {
+    animating = false;
+    return;
+  }
   // A slow device must not skip an input window. Replays are read-only
   // and can use the full elapsed time even when a tracking shot is expensive.
   const dt = Math.max(0, Math.min(reel ? 180 : 65, time - now));
@@ -601,13 +629,36 @@ function exitCamera() {
   document.body.classList.remove('touring');
   refresh();
 }
+function goTo(id: Screen) {
+  modal.close();
+  keys.clear();
+  feedback.className = '';
+  clearFrame();
+  desk.reset();
+  if (s.game.over) {
+    completeGame(save.office, s);
+    if (!finished(s)) nextGame(s);
+    else if (id === 'bench' || id === 'play') id = 'home';
+  }
+  screen = id;
+  if (id === 'play') {
+    select('#office').replaceChildren();
+    if (!animating) {
+      animating = true;
+      now = performance.now();
+      requestAnimationFrame(tick);
+    }
+  }
+  refresh();
+  select('#office').scrollTop = 0;
+}
 function show(name: string) {
   if (reel && name !== 'sound') {
     if (reel.control(name)) return;
     leaveReel();
     if (name === 'leaveReel' || name === 'play') return;
   }
-  if (phase === 'ready' && name === 'reel' && field.threeD) {
+  if (phase === 'ready' && name === 'reel' && screen === 'play' && field.threeD) {
     feedback.className = '';
     keys.clear();
     reel = new Replay(field, lastClip, fx);
@@ -617,7 +668,7 @@ function show(name: string) {
     inspect('stadium');
     return;
   }
-  if (field.tour) {
+  if (field?.tour) {
     if (name.startsWith('look-')) {
       inspect(name.slice(5) as Tour['subject']);
       return;
@@ -637,7 +688,7 @@ function show(name: string) {
     save.audio = !save.audio;
     if (!save.audio) muteSound();
     fx('click');
-    header(save.audio, hasEpisode());
+    header(save.audio, screen);
     persist();
     if (name === 'audio') panel('settings', save, kind);
     return;
@@ -674,7 +725,9 @@ function show(name: string) {
       return;
     }
   }
-  if (name === 'close' || name === 'play') {
+  if (name === 'close') {
+    if ((screen === 'play' || screen === 'bench') && s.game.over && phase === 'ready')
+      return goTo('home');
     if (phase === 'settled' && drill >= 0) {
       endDrill();
       return;
@@ -683,13 +736,13 @@ function show(name: string) {
     return;
   }
   if (name === 'fixedCamera') {
-    field.moving = !field.moving;
-    save.fixedCamera = !field.moving;
+    save.fixedCamera = !save.fixedCamera;
+    if (field) field.moving = !save.fixedCamera;
     persist();
     panel('settings', save, kind);
     return;
   }
-  if (name === 'slow' || name === 'assist') {
+  if (name === 'slow' || name === 'assist' || name === 'manualDefense') {
     save[name] = !save[name];
     persist();
     panel('settings', save, kind);
@@ -701,6 +754,16 @@ function show(name: string) {
   }
   if (phase !== 'ready' && name !== 'reset' && name !== 'restart') {
     toast('一球の判定後に操作できます');
+    return;
+  }
+  if (['home', 'front', 'roster', 'calendar', 'records', 'bench', 'play'].includes(name)) {
+    const finalReview = finished(s) && name === 'home' && (screen === 'play' || screen === 'bench');
+    goTo(name as Screen);
+    if (finalReview) desk.handle('year-review', save);
+    return;
+  }
+  if (screen !== 'play' && desk.handle(name, save)) {
+    if (!modal.open || name.startsWith('skip-')) refresh();
     return;
   }
   const [cmd, a, b] = name.split('-');
@@ -715,51 +778,51 @@ function show(name: string) {
       modal.close();
       refresh();
       return;
-    case 'order':
-      if (selected < 0) selected = +a;
+    case 'swap':
+      if (desk.selected < 0) desk.selected = +a;
       else {
-        swap(s, selected, +a);
-        selected = -1;
-        refresh();
+        swap(s, desk.selected, +a);
+        desk.selected = -1;
       }
-      team(s, selected);
-      return;
-    case 'starter':
-      setStarter(s, +a);
       refresh();
-      selected = -1;
-      team(s);
+      return;
+    case 'arm':
+      setStarter(s, +a);
+      desk.selected = -1;
+      refresh();
+      return;
+    case 'tactic':
+      if (screen !== 'bench' || !manage(s, a as Tactic)) return;
+      refresh();
+      if (s.game.over) panel('result', save, kind);
       return;
     case 'read':
       story(save, +a);
       return;
     case 'pick': {
-      if (save.history.length !== +a || finished()) return;
+      if (save.history.length !== +a) return;
       const episode = episodes(s, save.history)[+a];
       if (s.day < episode.day) return;
-      s.buffs[episode.choices[+b][1]] += 4;
+
       save.history.push(+b);
       refresh();
       story(save, +a);
       return;
     }
+    case 'continue':
     case 'restart':
-      save.season = s = createSeason();
+      if (cmd === 'continue') {
+        if (!finished(s)) return;
+        save.season = s = offseason(save.office, s);
+      } else {
+        save.season = s = newPennant();
+        save.office = openOffice();
+      }
       save.history = [];
       lastClip = undefined;
       f.power = false;
       kind = pitches[0];
-      clearFrame();
-      modal.close();
-      feedback.className = '';
-      refresh();
-      return;
-    case 'next':
-      nextGame(s);
-      clearFrame();
-      modal.close();
-      refresh();
-      if (hasEpisode()) story(save);
+      goTo('home');
       return;
     case 'sim': {
       modal.close();
@@ -769,11 +832,11 @@ function show(name: string) {
       if (r.over) {
         feedback.className = '';
         panel('result', save, kind);
-      } else report(a === 'half' ? 'チェンジ' : r.label, s.game.log.at(-1) ?? '', 1900);
+      } else if (screen === 'play')
+        report(a === 'half' ? 'チェンジ' : r.label, s.game.log.at(-1) ?? '', 1900);
       return;
     }
     default:
-      selected = -1;
       panel(name, save, kind);
   }
 }
@@ -786,6 +849,10 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (e) => {
   if (modal.open || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (screen !== 'play') {
+    if (screen === 'bench' && e.key === 'Escape') goTo('home');
+    return;
+  }
   if (reel) {
     if (e.code === 'Escape') leaveReel();
     else if (e.code === 'Space' && !e.repeat) {
@@ -794,7 +861,7 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (field.tour) {
+  if (field?.tour) {
     if (e.code === 'Escape') exitCamera();
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight')
       field.tour.angle += e.code === 'ArrowLeft' ? -0.15 : 0.15;
@@ -842,7 +909,7 @@ const canvas = select<HTMLCanvasElement>('canvas');
 let lastX = 0;
 function move(e: PointerEvent) {
   if (reel) return;
-  if (field.tour) {
+  if (field?.tour) {
     if (e.buttons) field.tour.angle -= (e.clientX - lastX) * 0.009;
     lastX = e.clientX;
     return;
@@ -866,6 +933,7 @@ canvas.onpointerdown = (e) => {
   if ((phase === 'live' && current(s).batting) || phase === 'gauge') action();
 };
 modal.addEventListener('cancel', () => {
+  if ((screen === 'bench' || screen === 'play') && s.game.over && phase === 'ready') goTo('home');
   if (phase === 'settled' && drill >= 0) endDrill();
 });
 modal.addEventListener('click', (e) => {
@@ -879,6 +947,4 @@ modal.addEventListener('click', (e) => {
   )
     show('close');
 });
-refresh();
-requestAnimationFrame(tick);
-if (s.game.over) panel('result', save, kind);
+goTo('home');

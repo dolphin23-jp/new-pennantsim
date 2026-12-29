@@ -726,7 +726,8 @@ export class Stadium extends T.Group {
     this.add(batch.build());
   }
   update(s: Season, t: number) {
-    const key = s.day + '-' + s.game.pitches + '-' + s.game.runs.join('-');
+    const key =
+      s.day + '-' + s.game.log.length + '-' + s.game.pitches + '-' + s.game.runs.join('-');
     if (key !== this.lastKey) {
       this.lastKey = key;
       score(this.scoreboard, s);

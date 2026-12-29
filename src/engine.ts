@@ -54,6 +54,14 @@ export interface Game {
   strikes: number;
   pitches: number;
   pitchCounts: Score;
+  /** User's bullpen. Only present after the first pitching change. */
+  relief?: {
+    used: number[];
+    startPitches: number;
+    facedBatter: boolean;
+    /** Opposing jersey -> pitcher responsible until that runner leaves. */
+    inherited: Record<number, number>;
+  };
   /** Jersey numbers at first, second and third. */
   bases: (number | null)[];
   order: Score;
@@ -102,7 +110,11 @@ export type ResultCode =
   | 'FO'
   | 'GO'
   | 'DP'
-  | 'SF';
+  | 'SF'
+  | 'SH'
+  | 'SB'
+  | 'CS'
+  | 'relief';
 
 export interface Result {
   label: string;
@@ -193,7 +205,8 @@ function matchup(s: Season, fixture: Fixture) {
     pitcher: defense.pitchers[defense.starter],
     batting: offense.id === 0,
     order: index + 1,
-    pitchCount: s.game.pitchCounts[top ? 1 : 0],
+    pitchCount:
+      s.game.pitchCounts[top ? 1 : 0] - (defense.id === 0 ? (s.game.relief?.startPitches ?? 0) : 0),
   };
 }
 
@@ -201,15 +214,20 @@ export function current(s: Season) {
   return matchup(s, s.schedule[s.day][0]);
 }
 
+/** An announced walk can open a game before the first actual pitch. */
+export function started(s: Season) {
+  return !!(s.game.pitches || s.game.log.length || s.game.relief);
+}
+
 export function swap(s: Season, i: number, j: number): boolean {
   const order = s.teams[0].batters;
-  if (s.game.pitches || !order[i] || !order[j] || i === j) return false;
+  if (started(s) || !order[i] || !order[j] || i === j) return false;
   [order[i], order[j]] = [order[j], order[i]];
   return true;
 }
 
 export function setStarter(s: Season, i: number): boolean {
-  if (s.game.pitches || !s.teams[0].pitchers[i]) return false;
+  if (started(s) || !s.teams[0].pitchers[i]) return false;
   s.teams[0].starter = i;
   return true;
 }
@@ -217,10 +235,10 @@ export function setStarter(s: Season, i: number): boolean {
 export function nextGame(s: Season) {
   if (!s.game.over || s.day + 1 >= s.schedule.length) return;
   s.day++;
+  if (s.game.relief) s.teams[0].starter = s.game.relief.used[0];
   for (const team of s.teams) team.starter = (team.starter + 1) % team.pitchers.length;
-  // 東京 skips a turn in its rotation for the return fixture. The third
-  // episode promises another matchup between 蒼井 and 神崎.
-  if (s.schedule[s.day][0].away === 1) s.teams[1].starter = 0;
+  // Retain the original rotation for legacy ten-game saves.
+  if (s.schedule.length === 10 && s.schedule[s.day][0].away === 1) s.teams[1].starter = 0;
   s.game = makeGame();
 }
 
@@ -263,6 +281,10 @@ const descriptions: Record<ResultCode, string> = {
   GO: 'ゴロアウト',
   DP: 'ダブルプレー',
   SF: '犠牲フライ',
+  SH: '送りバント成功',
+  SB: '盗塁成功',
+  CS: '盗塁失敗',
+  relief: '投手交代',
 };
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -271,12 +293,19 @@ const rating = (value: number, bonus: number) => Math.min(99, value + bonus);
 /** Keep the original atBat.ts pipeline (contact -> flight -> hit -> bases).
  * Input quality changes the odds of a line drive and carrying over the wall.
  * The original batted-ball hit rates are the reference at neutral quality. */
-function battedBall(s: Season, quality: number, power: number, speed: number): ResultCode {
+function battedBall(
+  s: Season,
+  quality: number,
+  power: number,
+  speed: number,
+  tactic?: Tactic,
+): ResultCode {
   const { outs, bases } = s.game;
   const edge = quality - 0.5;
   const flight = roll(s);
-  const ground = flight < 0.45 - 0.48 * edge;
-  const line = !ground && flight < 0.64 + 0.15 * edge;
+  const groundBias = tactic === 'ground' ? 0.18 : tactic === 'power' ? -0.07 : 0;
+  const ground = flight < 0.45 - 0.48 * edge + groundBias;
+  const line = !ground && flight < 0.64 + 0.15 * edge + groundBias;
   const homer = 0.069 * Math.exp((power - 70) / 36 + edge * 5);
   if (!ground && roll(s) < homer * (line ? 0.45 : 1)) return 'HR';
 
@@ -300,15 +329,32 @@ function battedBall(s: Season, quality: number, power: number, speed: number): R
 
 type Matchup = ReturnType<typeof matchup>;
 
-function resolvePitch(s: Season, play: Matchup, input?: PitchInput): ResultCode {
+function resolvePitch(s: Season, play: Matchup, input?: PitchInput, tactic?: Tactic): ResultCode {
   const { game: g, buffs } = s;
   const { batter, pitcher, away, home } = play;
   const contact = rating(batter.contact, play.batting ? buffs.contact : 0);
-  const swingBonus = input?.powerSwing === undefined ? 0 : input.powerSwing ? 15 : -5;
+  if (tactic === 'walk') return 'BB';
+  const swingBonus =
+    tactic === 'contact'
+      ? -18
+      : tactic === 'power'
+        ? 14
+        : input?.powerSwing === undefined
+          ? 0
+          : input.powerSwing
+            ? 15
+            : -5;
   const power = play.batting ? rating(batter.power, buffs.power) + swingBonus : batter.power;
   const userPitching = (g.top ? home : away).id === 0;
   const control = rating(pitcher.control, userPitching ? buffs.control : 0);
-  const strike = input?.strike ?? roll(s) < 0.52 + (control - 75) / 400;
+  const attackZone = tactic === 'strikeout' ? -0.105 : tactic === 'ground' ? 0.095 : 0;
+  const strike = input?.strike ?? roll(s) < 0.52 + (control - 75) / 400 + attackZone;
+  if (tactic === 'bunt') {
+    if (!strike) return 'ball';
+    const attempt = roll(s);
+    if (attempt < 0.72 + (contact - 70) / 220) return 'SH';
+    return attempt < 0.91 ? 'foul' : 'FO';
+  }
   const edge = (contact - 72) / 240 - (pitcher.velocity - 150) / 165 - (control - 75) / 360;
   let quality: number;
 
@@ -333,13 +379,18 @@ function resolvePitch(s: Season, play: Matchup, input?: PitchInput): ResultCode 
         Math.min(0.18, (g.repeatCount - 1) * 0.06);
       if (!strike && kind !== 'ストレート') deception += 0.09;
     }
-    const swing = strike ? 0.63 - deception * 0.25 : 0.21 + deception;
+    // A chase pitch increases misses but risks falling behind in the count.
+    // A low strike invites weak grounders, but puts the ball in play earlier.
+    const chase = tactic === 'strikeout' ? 0.085 : deception;
+    const approach =
+      tactic === 'contact' ? 0.1 : tactic === 'power' ? -0.14 : tactic === 'ground' ? 0.065 : 0;
+    const swing = (strike ? 0.63 - chase * 0.25 : 0.21 + chase) + (tactic === 'power' ? 0.09 : 0);
     if (roll(s) >= swing + (g.strikes === 2 ? 0.16 : 0)) return strike ? 'strike' : 'ball';
-    if (roll(s) > (strike ? 0.85 : 0.58) + edge - deception) return 'miss';
+    if (roll(s) > (strike ? 0.85 : 0.58) + edge - chase + approach) return 'miss';
     if (roll(s) < 0.39) return 'foul';
     quality = clamp(0.52 + edge + (roll(s) - 0.5) * 0.35 - (strike ? 0 : 0.18) - deception);
   }
-  return battedBall(s, quality, power, batter.speed);
+  return battedBall(s, quality, power, batter.speed, tactic);
 }
 
 // Runner speed, forced movement and extra-base rates follow pennant-sim's
@@ -378,6 +429,9 @@ function advance(s: Season, code: ResultCode, play: Matchup): number {
     case 'BB':
       if (first && second && third) runs = 1;
       g.bases = [batter, first ?? second, first && second ? second : third];
+      break;
+    case 'SH':
+      g.bases = [null, first, second];
       break;
     case 'SF':
       g.bases[2] = null;
@@ -433,19 +487,30 @@ function record(
   play: Matchup,
   pitchCode: ResultCode,
   outcome?: PlayOutcome,
+  tactic?: Tactic,
 ): Result {
   const { game: g } = s;
   const { batter, pitcher } = play;
   const side = g.top ? 0 : 1;
   let code = outcome ? fieldCode(outcome) : pitchCode;
-  g.pitches++;
-  g.pitchCounts[g.top ? 1 : 0]++;
-  pitcher.pitches++;
+  if (tactic !== 'walk') {
+    g.pitches++;
+    g.pitchCounts[g.top ? 1 : 0]++;
+    pitcher.pitches++;
+  }
   if (code === 'ball' && ++g.balls === 4) code = 'BB';
   if ((code === 'strike' || code === 'miss') && ++g.strikes === 3) code = 'K';
+  if (code === 'foul' && tactic === 'bunt' && g.strikes === 2) code = 'K';
   if (code === 'foul' && g.strikes < 2) g.strikes++;
 
-  const label = outcome?.label || descriptions[code];
+  const label =
+    tactic === 'walk'
+      ? '申告敬遠'
+      : tactic === 'bunt' && code === 'FO'
+        ? 'バント失敗（小フライ）'
+        : tactic === 'bunt' && code === 'K'
+          ? 'スリーバント失敗'
+          : outcome?.label || descriptions[code];
   if (code === 'ball' || code === 'strike' || code === 'miss' || code === 'foul') {
     return { code, label, runs: 0, atBatOver: false, halfOver: false, over: false };
   }
@@ -453,7 +518,11 @@ function record(
   g.balls = g.strikes = g.repeatCount = 0;
   g.lastKind = null;
   g.order[side] = (g.order[side] + 1) % 9;
-  if (code !== 'BB' && code !== 'SF') batter.ab++;
+  if (code !== 'BB' && code !== 'SF' && code !== 'SH') batter.ab++;
+  const inherited = !play.batting && g.relief ? g.bases.slice().reverse() : undefined;
+  // Keep the original ten-game growth pace over a full pennant.
+  const growth = Math.ceil(s.schedule.length / 10);
+
   // A live play already moved the runners. Never roll CPU advancement again.
   if (outcome) g.bases = [...outcome.bases];
   let runs = outcome?.runs ?? advance(s, code, play);
@@ -467,27 +536,56 @@ function record(
     if (play.batting && batter.number === 7 && pitcher.name === '神崎 蓮') {
       fixture.duelHits = (fixture.duelHits ?? 0) + 1;
     }
-    if (++batter.hits % 3 === 0) batter.contact = rating(batter.contact, 1);
+    if (++batter.hits % (3 * growth) === 0) batter.contact = rating(batter.contact, 1);
     if (code === 'HR') {
-      batter.hr++;
-      batter.power = rating(batter.power, 1);
+      if (++batter.hr % growth === 0) batter.power = rating(batter.power, 1);
     }
   }
   const simulatedOuts = hit || code === 'BB' ? 0 : code === 'DP' ? 2 : 1;
   const outs = Math.min(outcome?.outs ?? simulatedOuts, 3 - g.outs);
   g.outs += outs;
   pitcher.outs += outs;
-  if (code === 'K' && ++pitcher.k % 5 === 0) pitcher.control = rating(pitcher.control, 1);
+  if (code === 'K' && ++pitcher.k % (5 * growth) === 0)
+    pitcher.control = rating(pitcher.control, 1);
   if (code !== 'DP') batter.rbi += runs;
-  pitcher.er += runs;
+  if (inherited && g.relief) {
+    // The lead runner scores first, including when a reliever gives up a HR.
+    // Remove an inherited runner from the ledger on both scoring and outs.
+    const pen = g.relief;
+    pen.facedBatter = true;
+    let scored = 0;
+    for (const jersey of inherited) {
+      if (!jersey || g.bases.includes(jersey)) continue;
+      const index = pen.inherited[jersey];
+      if (scored < runs) {
+        const charged = index === undefined ? pitcher : s.teams[0].pitchers[index];
+        charged.er++;
+        scored++;
+      }
+      delete pen.inherited[jersey];
+    }
+    pitcher.er += runs - scored;
+  } else pitcher.er += runs;
   g.runs[side] += runs;
   g.lines[side][g.inning - 1] += runs;
   g.log.push(
     `${g.inning}回${g.top ? '表' : '裏'}　${batter.name}　${label}${runs ? '　+' + runs + '点' : ''}`,
   );
 
+  const halfOver = completeHalf(s, fixture);
+  return { code, label, runs, atBatOver: true, halfOver, over: g.over };
+}
+
+// Stealing can end a half-inning without completing a plate appearance.
+function completeHalf(s: Season, fixture: Fixture) {
+  const g = s.game;
   const walkoff = !g.top && g.inning === 9 && g.runs[1] > g.runs[0];
   const halfOver = g.outs === 3 || walkoff;
+  if (halfOver) {
+    if (g.relief) g.relief.inherited = {};
+    g.balls = g.strikes = g.repeatCount = 0;
+    g.lastKind = null;
+  }
   if (walkoff || (g.outs === 3 && g.inning === 9 && (!g.top || g.runs[1] > g.runs[0]))) {
     settle(s, fixture);
   } else if (halfOver) {
@@ -497,7 +595,7 @@ function record(
     g.bases = [null, null, null];
     g.lines[g.top ? 0 : 1].push(0);
   }
-  return { code, label, runs, atBatOver: true, halfOver, over: g.over };
+  return halfOver;
 }
 
 export type AutoMode = 'atBat' | 'half' | 'game';
@@ -507,7 +605,13 @@ interface Delivery {
   outcome?: PlayOutcome;
 }
 
-function simulate(s: Season, fixture: Fixture, mode: AutoMode, delivery?: Delivery): Result {
+function simulate(
+  s: Season,
+  fixture: Fixture,
+  mode: AutoMode,
+  delivery?: Delivery,
+  tactic?: Tactic,
+): Result {
   if (s.game.over) {
     return {
       code: 'strike',
@@ -521,8 +625,8 @@ function simulate(s: Season, fixture: Fixture, mode: AutoMode, delivery?: Delive
   let result: Result;
   do {
     const play = matchup(s, fixture);
-    const code = resolvePitch(s, play, delivery?.input);
-    result = record(s, fixture, play, code, delivery?.outcome);
+    const code = resolvePitch(s, play, delivery?.input, tactic);
+    result = record(s, fixture, play, code, delivery?.outcome, tactic);
     if (delivery || (mode === 'atBat' && result.atBatOver) || (mode === 'half' && result.halfOver))
       break;
   } while (!result.over);
@@ -530,10 +634,11 @@ function simulate(s: Season, fixture: Fixture, mode: AutoMode, delivery?: Delive
 }
 
 // A match and the two out-of-town results are committed on the same action.
-// CPU fixtures share club records, never the user's live count or story buffs.
-function playUser(s: Season, mode: AutoMode, delivery?: Delivery) {
+// CPU fixtures share club records, never the user's live count or training bonuses.
+function playUser(s: Season, mode: AutoMode, delivery?: Delivery, tactic?: Tactic) {
   const [fixture, ...others] = s.schedule[s.day];
-  const result = simulate(s, fixture, mode, delivery);
+  const result =
+    tactic === 'steal' ? attemptSteal(s, fixture) : simulate(s, fixture, mode, delivery, tactic);
   if (result.over) {
     for (const match of others) {
       if (match.runs) continue;
@@ -563,4 +668,150 @@ export function finishPlay(s: Season, input: PitchInput, play: PlayOutcome): Res
 /** Fast-forward from the current count. Returns the final pitch's result. */
 export function auto(s: Season, mode: AutoMode) {
   return playUser(s, mode);
+}
+
+export type Tactic =
+  'auto' | 'contact' | 'power' | 'bunt' | 'steal' | 'ground' | 'strikeout' | 'walk' | 'relief';
+export interface TacticOption {
+  id: Tactic;
+  label: string;
+  detail: string;
+  disabled?: string;
+}
+
+function theft(s: Season) {
+  const [first, second, third] = s.game.bases;
+  const from = second && !third ? 1 : first && !second ? 0 : -1;
+  if (from < 0) return;
+  const runner = s.teams[0].batters.find((b) => b.number === s.game.bases[from])!;
+  const { pitcher } = current(s);
+  const rate = clamp(
+    0.67 + (runner.speed - 70) * 0.008 - (pitcher.control - 75) * 0.002 - from * 0.15,
+  );
+  return { from, runner, rate, to: from ? '三塁' : '二塁' };
+}
+
+function nextArm(s: Season) {
+  const team = s.teams[0];
+  return team.pitchers.findIndex((_, i) => i !== team.starter && !s.game.relief?.used.includes(i));
+}
+
+/** Actions shown to the manager and validated again on execution. */
+export function tactics(s: Season): TacticOption[] {
+  const g = s.game;
+  if (g.over) return [];
+  const options: TacticOption[] = [
+    { id: 'auto', label: 'おまかせ', detail: 'この打席を選手に任せる' },
+  ];
+  if (current(s).batting) {
+    const [first, second, third] = g.bases;
+    const attempt = theft(s);
+    options.push(
+      { id: 'contact', label: 'ミート重視', detail: '長打よりも確実性を優先する' },
+      { id: 'power', label: '強振', detail: '三振を恐れず長打を狙う' },
+      {
+        id: 'bunt',
+        label: '送りバント',
+        detail: g.strikes === 2 ? 'ファウルで三振' : 'アウトと引き換えに進塁',
+        disabled:
+          g.outs === 2
+            ? '二死では送れません'
+            : third
+              ? '三塁に走者がいます'
+              : !first && !second
+                ? '一・二塁の走者が必要です'
+                : undefined,
+      },
+      {
+        id: 'steal',
+        label: '盗塁',
+        detail: attempt
+          ? attempt.runner.name +
+            'が' +
+            attempt.to +
+            'へ（成功率' +
+            Math.round(attempt.rate * 100) +
+            '％）'
+          : '次の塁を狙う',
+        disabled: attempt ? undefined : '二塁か三塁を狙える走者が必要です',
+      },
+    );
+  } else {
+    const arm = s.teams[0].pitchers[nextArm(s)];
+    const faced = g.relief
+      ? g.relief.facedBatter
+      : g.inning > 1 || g.outs > 0 || g.bases.some(Boolean) || g.hits[g.top ? 0 : 1] > 0;
+    options.push(
+      { id: 'ground', label: '打たせて取る', detail: '低めでゴロを誘い、四球を減らす' },
+      { id: 'strikeout', label: '三振狙い', detail: '四球のリスクを取って空振りを誘う' },
+      {
+        id: 'walk',
+        label: '申告敬遠',
+        detail: g.bases.every(Boolean) ? '満塁のため押し出しで失点' : '打者を歩かせて次と勝負',
+      },
+      {
+        id: 'relief',
+        label: '投手交代',
+        detail: arm
+          ? arm.name +
+            '（' +
+            arm.velocity +
+            ' km/h・制球' +
+            rating(arm.control, s.buffs.control) +
+            '）'
+          : '救援を送る',
+        disabled: !arm
+          ? '登板可能な投手がいません'
+          : !faced
+            ? '最初の打者との対戦後に交代できます'
+            : undefined,
+      },
+    );
+  }
+  return options;
+}
+
+// A break for the next bag on a pickoff move, before the next pitch. Even a
+// caught stealing for out three leaves this batter due up in the next inning.
+function attemptSteal(s: Season, fixture: Fixture): Result {
+  const { runner, from, rate, to } = theft(s)!;
+  const { game: g } = s;
+  const code = roll(s) < rate ? 'SB' : 'CS';
+  const label = to + 'への' + descriptions[code];
+  g.bases[from] = null;
+  if (code === 'SB') g.bases[from + 1] = runner.number;
+  else {
+    g.outs++;
+    current(s).pitcher.outs++;
+  }
+  g.log.push(`${g.inning}回${g.top ? '表' : '裏'}　${runner.name}　${label}`);
+  const halfOver = completeHalf(s, fixture);
+  return { label, code, runs: 0, atBatOver: false, halfOver, over: g.over };
+}
+
+function substitute(s: Season): Result {
+  const { game: g } = s;
+  const team = s.teams[0],
+    index = nextArm(s);
+  const used = g.relief?.used ?? [];
+  const inherited = g.relief?.inherited ?? {};
+  for (const jersey of g.bases) if (jersey) inherited[jersey] ??= team.starter;
+  used.push(team.starter);
+  g.relief = { used, startPitches: g.pitchCounts[g.top ? 1 : 0], facedBatter: false, inherited };
+  const label = '投手交代　' + team.pitchers[team.starter].name + ' → ' + team.pitchers[index].name;
+  team.starter = index;
+  g.repeatCount = 0;
+  g.lastKind = null;
+  g.log.push(`${g.inning}回${g.top ? '表' : '裏'}　${label}`);
+  return { label, code: 'relief', runs: 0, atBatOver: false, halfOver: false, over: false };
+}
+
+/** Settle one plate appearance or one base/bench instruction. No queued
+ * tactics leak into a later manual pitch, fast-forward or out-of-town game. */
+export function manage(s: Season, id: Tactic): Result | undefined {
+  const option = tactics(s).find((t) => t.id === id);
+  if (!option || option.disabled) return;
+  if (id === 'auto') return auto(s, 'atBat');
+  if (id === 'relief') return substitute(s);
+  return playUser(s, 'atBat', undefined, id);
 }

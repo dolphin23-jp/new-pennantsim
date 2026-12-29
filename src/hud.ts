@@ -12,12 +12,21 @@ export const pitches = [
   'チェンジアップ',
 ] as const;
 
-export function header(music: boolean, unread: boolean) {
+export type Screen = 'home' | 'front' | 'roster' | 'calendar' | 'records' | 'bench' | 'play';
+export function header(music: boolean, screen: Screen) {
+  const nav = (id: Screen, title: string, key: Parameters<typeof icon>[0]) =>
+    btn(id, icon(key, 19) + title, screen === id ? 'active' : '');
   select('nav').innerHTML =
-    btn('play', icon('Gamepad2', 23) + '試合', 'active') +
-    btn('team', icon('Users') + 'チーム') +
-    btn('season', icon('Trophy') + 'シーズン') +
-    btn('story', icon('BookOpen') + 'ストーリー' + (unread ? '<i class="new"></i>' : ''));
+    screen === 'play' || screen === 'bench'
+      ? nav('home', 'ペナント', 'LayoutDashboard') +
+        nav('bench', '監督采配', 'ClipboardList') +
+        nav('play', 'プレイ', 'Gamepad2') +
+        btn('log', icon('ListOrdered', 18) + '試合記録')
+      : nav('home', 'ペナント', 'LayoutDashboard') +
+        nav('front', '球団経営', 'Building2') +
+        nav('roster', '選手・編成', 'Users') +
+        nav('calendar', '日程・結果', 'CalendarDays') +
+        nav('records', '成績', 'Trophy');
   select('#tools').innerHTML = [
     ['sound', music ? '音を消す' : '音を出す', icon(music ? 'Volume2' : 'VolumeX', 22)],
     ['help', '遊び方', icon('CircleHelp', 22)],
@@ -63,17 +72,18 @@ function count(type: string, n: number) {
     '</div>'
   );
 }
+export const stadiums = [
+  '横浜ベイパーク',
+  '東京スタジアム',
+  '大阪スタジアム',
+  '札幌パーク',
+  '名古屋球場',
+  '福岡スタジアム',
+];
 export function overlay(s: Season) {
   const { away, home, batting } = current(s);
   const g = s.game;
-  const stadium = [
-    '横浜ベイパーク',
-    '東京スタジアム',
-    '大阪スタジアム',
-    '札幌パーク',
-    '名古屋球場',
-    '福岡スタジアム',
-  ][home.id];
+  const stadium = stadiums[home.id];
   select('#overlay').innerHTML = `
  <button class="score" data-action="log" aria-label="スコアと試合記録">
  <div class="inning"><span>${g.over ? '終了' : g.inning + '回' + (g.top ? '表' : '裏')}</span>
@@ -126,7 +136,7 @@ export function deck(s: Season, power: boolean, kind: string) {
     const team = isBatter ? offense : defense;
     return `<section class="player ${isBatter ? 'hitter' : 'thrower'}" style="--club:${team.color}">
    ${portrait(team.id === 0, !isBatter, p.number, team.id)}
-   <div class="playerInfo"><div class="tag"><span>${isBatter ? '打者' : '投手'}</span>${isBatter ? order + '番　' + batter.position : '先発'}<em>#${p.number}</em></div>
+   <div class="playerInfo"><div class="tag"><span>${isBatter ? '打者' : '投手'}</span>${isBatter ? order + '番　' + batter.position : s.game.relief && !batting ? '救援' : '先発'}<em>#${p.number}</em></div>
    <div class="name">${p.name}</div>
    <div class="stats">${isBatter ? batterStats : pitcherStats}</div></div></section>`;
   };

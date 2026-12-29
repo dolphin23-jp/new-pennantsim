@@ -436,6 +436,7 @@ export class World {
         focus.z,
         s.day,
         s.game.top,
+        s.game.log.length,
         s.game.pitches,
         s.game.runs.join(','),
       ].join('|');

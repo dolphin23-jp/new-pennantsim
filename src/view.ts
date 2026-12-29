@@ -336,7 +336,7 @@ export class View {
       const target = this.screen(play.target),
         fielder = this.screen(play.field);
       mark(play.target, gold, Math.max(15, scale * 2.55 + Math.sin(time * 6)));
-      if (!play.batting) {
+      if (!play.batting && !play.autoField) {
         c.save();
         c.strokeStyle = '#fff';
         c.setLineDash([4, 5]);
@@ -357,7 +357,8 @@ export class View {
     }
     const active = this.screen(play.field);
     mark(play.field, play.batting ? '#ff7467' : cyan, Math.max(12, scale * 1.65));
-    if (!play.batting) badge(c, active.x, active.y - 39, '操作中', cyan);
+    if (!play.batting)
+      badge(c, active.x, active.y - 39, play.autoField ? 'オート守備' : '操作中', cyan);
     for (const r of play.runners) {
       if (!r.active) continue;
       const { x, y } = this.screen(r.point);

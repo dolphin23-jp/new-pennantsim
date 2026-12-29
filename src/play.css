@@ -43,6 +43,28 @@
   color: var(--muted);
   margin-top: 6px;
 }
+.liveControls.autoField {
+  display: grid;
+  width: min(96vw, 940px);
+  grid-template-columns: 1.45fr 1fr 1fr;
+  align-items: center;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.autoField > div + div {
+  border-left: 1px solid #516997;
+}
+.autoField small {
+  margin: 0 0 5px;
+  font-size: clamp(11px, 2.4vw, 14px);
+}
+.autoField b {
+  color: #fff;
+  font-size: clamp(13px, 3.1vw, 21px);
+}
+.autoField .autoRole {
+  color: var(--gold);
+}
 .teamGuide {
   text-align: right;
 }

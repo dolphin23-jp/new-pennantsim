@@ -82,6 +82,7 @@ export class Runner {
 type Flight = { from: XZ; base: number; elapsed: number; duration: number };
 export class LivePlay {
   batting: boolean;
+  readonly autoField: boolean;
   runners: Runner[] = [];
   defense = stations.map((p) => ({ ...p, angle: 0, running: false }));
   selected = -1; // -1 commands all runners
@@ -119,9 +120,11 @@ export class LivePlay {
     public code: ResultCode,
     direction: number,
     contact?: Contact,
+    autoField = false,
   ) {
     const { batting, away, home, batter } = current(s);
     this.batting = batting;
+    this.autoField = !batting && autoField;
     const team = s.game.top ? away : home;
     this.initialOuts = s.game.outs;
     this.fly = code === 'FO' || code === 'SF';
@@ -210,12 +213,14 @@ export class LivePlay {
     this.noteTime = 1.0;
   }
   moveTo(p: XZ) {
+    if (this.autoField) return;
     this.aim = p;
   }
   queue(base: number) {
     if (
       this.done ||
       this.batting ||
+      this.autoField ||
       !Number.isInteger(base) ||
       base < 1 ||
       base > 4 ||
@@ -299,7 +304,10 @@ export class LivePlay {
         if (!r.active) continue;
         r.minimum = r.start;
         // Held runners can tag up, a runner with two outs cannot score on a catch.
-        r.destination = !this.batting ? (r.start === 3 ? 4 : r.start) : r.destination;
+        // An opponent watching a shallow catch holds at third. In manual
+        // fielding the runner tests the player's choice of throw.
+        const tagUp = r.start === 3 && (!this.autoField || this.code === 'SF');
+        if (!this.batting) r.destination = tagUp ? 4 : r.start;
       }
     } else {
       this.tell('捕球！');
@@ -322,6 +330,9 @@ export class LivePlay {
   }
   private cpuThrow() {
     const choices = this.pending;
+    // Stay on the bag for a non-force tag rather than immediately
+    // throwing the ball away as the runner approaches.
+    if (this.autoField && this.held && choices.some((r) => r.destination === this.held)) return 0;
     let best = -1e3,
       base = 0;
     for (const r of choices) {
@@ -332,7 +343,11 @@ export class LivePlay {
         continue;
       }
       const margin = arrival - throwDuration(dist(this.field, bases[n])) - 0.22;
-      const score = (margin > 0 ? 10 : 0) + n * 0.65 + Math.min(0, margin);
+      // Take a certain third out first. With a runner forced from first,
+      // favor second so the middle infielder can turn two.
+      const force = this.autoField && this.forced(r, n);
+      const priority = force ? (this.initialOuts + this.outs === 2 ? 4 : 1.5) : 0;
+      const score = (margin > 0 ? 10 : 0) + n * 0.65 + priority + Math.min(0, margin);
       if (score > best) {
         base = n;
         best = score;
@@ -381,7 +396,7 @@ export class LivePlay {
     r.out = true;
     this.outs++;
     this.lastTag = n;
-    if (force && r.start > 0) this.hitPenalty = true;
+    if ((force || (this.autoField && this.ground)) && r.start > 0) this.hitPenalty = true;
     if (this.initialOuts + this.outs === 3) {
       this.forcedThird = force;
       this.stage = 'done';
@@ -418,7 +433,7 @@ export class LivePlay {
         this.target.x = this.ball.x;
         this.target.z = this.ball.z;
       }
-      const manual = !this.batting && past < 2.9;
+      const manual = !this.batting && !this.autoField && past < 2.9;
       this.field.running = false;
       if (manual && (dx || dz)) {
         this.aim = null;
@@ -427,7 +442,11 @@ export class LivePlay {
         // A CPU outfielder cuts across a gap shot, then chases the bounce.
         const cutoff = between(bases[0], this.initialAim, this.code === '2B' ? 0.875 : 0.79);
         const to =
-          manual && this.aim ? this.aim : this.batting && deep && past === 0 ? cutoff : this.target;
+          manual && this.aim
+            ? this.aim
+            : (this.batting || this.autoField) && deep && past === 0
+              ? cutoff
+              : this.target;
         this.pursue(this.handler, to, manual ? 8.3 : this.code === '1B' ? 5.7 : 7.6, dt);
       }
       this.field.z = Math.min(this.field.z, 1);
@@ -443,7 +462,7 @@ export class LivePlay {
           if (this.fly)
             for (const r of this.runners)
               if (r.active) r.destination = Math.max(r.destination, Math.min(4, r.start + 1));
-          this.tell(this.fly ? '落球　追いかけよう' : '打球を追おう');
+          if (manual) this.tell(this.fly ? '落球　追いかけよう' : '打球を追おう');
         }
       }
     } else if (this.stage === 'throw' && this.throwTo) {
@@ -463,7 +482,9 @@ export class LivePlay {
       this.checkTag();
       if (this.done) return;
       if (this.queued === this.held) this.queued = 0;
-      const n = this.queued || (this.batting || this.gloveTime > 1.45 ? this.cpuThrow() : 0);
+      const n =
+        this.queued ||
+        (this.batting || this.autoField || this.gloveTime > 1.45 ? this.cpuThrow() : 0);
       // Set the feet after charging a single or turning on a deep fly.
       // A relay from the bag needs only a quick glove-to-hand transfer.
       const transfer =

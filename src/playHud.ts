@@ -77,9 +77,24 @@ const small = (cmd: string, text: string, key: string) =>
 export function startHud(play: LivePlay, drill: number, s: Season) {
   const practice = drill >= 0;
   document.body.classList.add('inplay');
-  const names = s.game.top
-    ? s.teams[s.schedule[s.day][0].away]
-    : s.teams[s.schedule[s.day][0].home];
+  const fixture = s.schedule[s.day][0];
+  const names = s.teams[s.game.top ? fixture.away : fixture.home];
+  const role = play.autoField ? 'オート守備' : play.batting ? '走塁' : '守備';
+  select('#overlay').innerHTML =
+    `<div class="playLabel">${practice ? '練習' : s.game.inning + '回' + (s.game.top ? '表' : '裏')}　${role}</div>
+ <button class="playHelp" data-action="${practice ? 'endDrill' : 'help'}">${practice ? '練習終了' : icon('CircleHelp', 18) + ' 操作方法'}</button>
+ <div class="liveNote"></div>`;
+  if (play.autoField) {
+    const [away, home] = s.game.runs;
+    const contact = play.ground ? '内野ゴロ' : play.fly ? '外野フライ' : '外野への打球';
+    select('#console').innerHTML = `<div class="liveControls autoField">
+      <div><small>${names.city}の攻撃</small><b>${s.teams[fixture.away].city} ${away} − ${home} ${s.teams[fixture.home].city}</b></div>
+      <div><small>${contact}</small><b class="autoRole"></b></div>
+      <div><small>打球速度</small><b>${Math.round(play.trajectory.exitSpeed)} km/h</b></div>
+    </div>`;
+    updateHud(play);
+    return;
+  }
   const options = play.runners
     .map(
       (r) =>
@@ -92,10 +107,6 @@ export function startHud(play: LivePlay, drill: number, s: Season) {
         '</button>',
     )
     .join('');
-  select('#overlay').innerHTML =
-    `<div class="playLabel">${practice ? '練習' : s.game.inning + '回' + (s.game.top ? '表' : '裏')}　${play.batting ? '走塁' : '守備'}</div>
- <button class="playHelp" data-action="${practice ? 'endDrill' : 'help'}">${practice ? '練習終了' : icon('CircleHelp', 18) + ' 操作方法'}</button>
- <div class="liveNote"></div>`;
   select('#console').innerHTML = `<div class="liveControls">
  <div class="guide"><b>${play.batting ? '走塁指示' : positions[play.primary]}</b><small>${play.batting ? '走者選択　Tab' : '移動　矢印 / WASD / タップ'}</small></div>
  <div class="controlGroup">
@@ -112,6 +123,22 @@ export function startHud(play: LivePlay, drill: number, s: Season) {
 }
 export function updateHud(play: LivePlay) {
   const note = select('.liveNote');
+  if (play.autoField) {
+    const role = select('.autoRole');
+    const fielder = positions[play.handler];
+    if (role.textContent !== fielder) role.textContent = fielder;
+    const status = play.done
+      ? play.result().label
+      : play.throwTo
+        ? baseNames[play.throwTo.base] + 'へ送球中'
+        : play.stage === 'chase'
+          ? fielder + 'が打球を追う'
+          : play.noteTime > 0
+            ? play.note
+            : fielder + 'がボールを確保';
+    if (note.textContent !== status) note.textContent = status;
+    return;
+  }
   const text =
     play.noteTime > 0
       ? play.note
