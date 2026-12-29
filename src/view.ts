@@ -1,7 +1,16 @@
 import type { Season } from './engine';
-import { Field, type Frame } from './field';
+import { Field, type Frame, type Point } from './field';
 import { World, type Tour } from './world';
-import { bases, baseNames, stations, type LivePlay, type XZ } from './live';
+import { bases, baseNames, type LivePlay, type XZ } from './live';
+import {
+  type Clip,
+  type Position,
+  type Shot,
+  reelFrame,
+  snapshot,
+  slideProgress,
+} from './broadcast';
+import { chaseCamera, fieldCamera, type Framing } from './cameras';
 type Pen = CanvasRenderingContext2D;
 const tau = Math.PI * 2;
 const cyan = '#62f8ff',
@@ -43,6 +52,99 @@ export class View {
   private lastHeight = 0;
   private viewport = 58;
   private tracked?: LivePlay;
+  private wide?: Framing;
+  get threeD() {
+    return !!this.world;
+  }
+  moving = true;
+  film(shot: Shot) {
+    const w = this.width,
+      h = this.height,
+      c = this.c;
+    if (!this.world || !w || !h) return;
+    c.clearRect(0, 0, w, h);
+    const { clip, t, pose } = shot;
+    this.world.draw(
+      clip.season,
+      reelFrame(shot),
+      t,
+      w,
+      h,
+      pose,
+      50,
+      { x: 0, z: 0 },
+      undefined,
+      shot,
+    );
+    const project = (p: Position) => this.world!.project(p, w, h);
+    if (
+      t > 0 &&
+      (!pose || pose.stage === 'chase' || (pose.stage === 'throw' && (pose.throwing ?? 0) > 0.13))
+    ) {
+      const flight = pose?.stage !== 'throw';
+      const past = flight
+        ? Math.min(t, clip.homer ? 0.65 : 0.19)
+        : Math.min(0.14, pose!.throwing! - 0.13);
+      const at = (ts: number) => (flight ? clip.flight.at(ts) : clip.ballAt(ts));
+      const head = project(at(t));
+      if (head.visible) {
+        if ((t > 0.15 || clip.practice) && this.moving)
+          this.trail((k) => project(at(t - past * k)), clip.homer ? 6 : 3);
+        if (t > 0.17) circle(c, head.x, head.y, Math.max(3, h * 0.0065), '#fffefa', '#6c382699', 1);
+      }
+    }
+    for (const r of pose?.runners ?? [])
+      if (r.action === 'slide') {
+        const a = project({ ...r, y: 0.07 });
+        if (a.visible) this.dust(a.x, a.y, r.k, h * 0.085);
+      }
+  }
+  private dust(x: number, y: number, k: number, radius: number) {
+    if (!this.moving) return;
+    const c = this.c;
+    c.save();
+    for (let i = 0; i < 19; i++) {
+      const age = (k + i * 0.32) % 1;
+      c.globalAlpha = Math.min(1, k * 5) * 0.46 * (1 - age);
+      circle(
+        c,
+        x + radius * (1.4 * age * Math.sin(35 * i)),
+        y - radius * (1.9 - age) * age * (0.42 + 0.34 * Math.cos(i)),
+        radius * (0.05 + 0.17 * age),
+        '#fac795',
+      );
+    }
+    c.restore();
+  }
+  private trail(at: (k: number) => Point, r: number) {
+    const c = this.c;
+    c.save();
+    const head = at(0),
+      tail = at(1);
+    const fade = c.createLinearGradient(head.x, head.y, tail.x, tail.y);
+    fade.addColorStop(0, '#ffffefef');
+    fade.addColorStop(0.45, '#ffe07799');
+    fade.addColorStop(1, '#ffaa2200');
+    const edges: Point[] = [];
+    let prev = head;
+    c.fillStyle = fade;
+    c.beginPath();
+    for (let i = 1; i <= 16; i++) {
+      const p = at(i / 16);
+      const length = Math.hypot(p.x - prev.x, p.y - prev.y);
+      if (length > this.width * 0.16) break;
+      const scale = (r * (1 - (i - 1) / 16)) / Math.max(0.01, length);
+      const dx = (prev.y - p.y) * scale,
+        dy = (p.x - prev.x) * scale;
+      c.lineTo(prev.x + dx, prev.y + dy);
+      edges.push({ x: prev.x - dx, y: prev.y - dy });
+      prev = p;
+    }
+    c.lineTo(prev.x, prev.y);
+    for (const p of edges.reverse()) c.lineTo(p.x, p.y);
+    c.fill();
+    c.restore();
+  }
   private zone = { x: 0, y: 0, w: 0, h: 0 };
   constructor(private canvas: HTMLCanvasElement) {
     this.c = canvas.getContext('2d')!;
@@ -91,7 +193,7 @@ export class View {
       z: this.focus.z + ((y - rect.top - this.height / 2) * scale) / 0.8,
     };
   }
-  draw(s: Season, f: Frame, time: number, play?: LivePlay) {
+  draw(s: Season, f: Frame, time: number, play?: LivePlay, clip?: Clip) {
     const w = this.width,
       h = this.height,
       c = this.c;
@@ -101,18 +203,27 @@ export class View {
       this.tracked = play;
       this.lastWidth = w;
       this.lastHeight = h;
-      const player = stations[play.primary];
-      const extra = play.code === '2B' || play.code === '3B' ? 15 : 0;
-      const far = Math.max(41, -player.z + 5, -play.target.z + 6 + extra);
-      const left = Math.min(-24, player.x - 7, play.target.x - 7 - extra),
-        right = Math.max(24, player.x + 7, play.target.x + 7 + extra);
-      this.focus = { x: (left + right) / 2, z: -far * 0.52 };
-      this.viewport = Math.max(50, far * 1.055, ((right - left) * 1.12 * h) / w);
+      this.wide = chaseCamera(play, w / h);
     }
-    this.world?.draw(s, f, time, w, h, play, this.viewport, this.focus, this.tour);
+    if (play && this.wide) {
+      const framing = this.moving ? fieldCamera(this.wide, play, w / h) : this.wide;
+      this.focus = framing.focus;
+      this.viewport = framing.height;
+    }
+    this.world?.draw(
+      s,
+      f,
+      time,
+      w,
+      h,
+      play ? (clip?.frames.at(-1) ?? snapshot(play)) : undefined,
+      this.viewport,
+      this.focus,
+      this.tour,
+    );
     if (this.tour) return;
     if (play) {
-      this.track(play, time);
+      this.track(play, time, clip);
     } else if (this.world) {
       const center = this.world.plate(0, 0, w, h),
         edge = this.world.plate(1, 1, w, h);
@@ -173,7 +284,7 @@ export class View {
       }
     }
   }
-  private track(play: LivePlay, time: number) {
+  private track(play: LivePlay, time: number, clip?: Clip) {
     const c = this.c,
       scale = this.height / this.viewport;
     const mark = (p: XZ, color: string, r: number) => {
@@ -252,6 +363,8 @@ export class View {
       const { x, y } = this.screen(r.point);
       const mine = play.batting && (play.selected < 0 || play.selected === r.start);
       if (this.fallback) circle(c, x, y, 8, play.batting ? '#145ef8' : '#de173d', 'white');
+      const skid = slideProgress(r);
+      if (skid) this.dust(x, y, skid, Math.max(14, scale * 1.65));
       mark(r.point, mine ? gold : '#ffffff', Math.max(11, scale * 1.45));
       if (mine) {
         badge(c, x, y - 30, '#' + r.jersey + ' → ' + baseNames[r.destination]);
@@ -266,6 +379,18 @@ export class View {
       c.fill();
     }
     if (play.stage !== 'glove' && !play.done) {
+      if (clip && this.moving) {
+        if (play.stage === 'chase')
+          this.trail((k) => {
+            const point = play.trajectory.at(Math.max(0, play.elapsed - k * 0.155));
+            return this.screen(point, point.y);
+          }, 3.3);
+        else if (play.throwTo && play.throwTo.elapsed > 0.14)
+          this.trail((k) => {
+            const b = clip.ballAt(play.elapsed - k * Math.min(0.18, play.throwTo!.elapsed - 0.13));
+            return this.screen(b, b.y);
+          }, 3.3);
+      }
       c.save();
       c.shadowBlur = 6;
       c.shadowColor = '#15203d';

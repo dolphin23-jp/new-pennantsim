@@ -1,14 +1,28 @@
 import * as T from 'three';
-import { Athlete } from './players3d';
+import { Athlete, pitchRelease } from './players3d';
 import { Stadium } from './stadium3d';
 import { current, type Season } from './engine';
-import { stations, positions, bases, type LivePlay, type XZ } from './live';
+import { stations, positions, bases, type XZ } from './live';
 import type { Frame } from './field';
 
+import {
+  delivery,
+  contactPoint,
+  plateX,
+  plateY,
+  plateDY,
+  type Moment,
+  type Position,
+  type Shot,
+} from './broadcast';
+import { broadcastCamera } from './cameras';
 const pi = Math.PI;
-export const plateX = 0.36,
-  plateY = 0.93,
-  plateDY = 0.44;
+const moundScale = 1.26;
+const origin = {
+  x: pitchRelease[0] * moundScale,
+  y: 0.25 + pitchRelease[1] * moundScale,
+  z: stations[0].z + pitchRelease[2] * moundScale,
+};
 function shadowMap() {
   const can = document.createElement('canvas');
   can.width = 128;
@@ -51,6 +65,8 @@ export class World {
   private renderer: T.WebGLRenderer;
   private scene = new T.Scene();
   private batCam = new T.PerspectiveCamera(41, 1, 0.12, 430);
+  private director = new T.PerspectiveCamera(40, 1, 0.08, 490);
+  private active: T.Camera = this.batCam;
   private playCam = new T.OrthographicCamera(-30, 30, 32, -32, 1, 400);
   private stadium = new Stadium();
   private ball = baseball();
@@ -77,7 +93,6 @@ export class World {
     this.renderer.shadowMap.enabled = !this.software;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
     this.sky.colorSpace = T.SRGBColorSpace;
-    this.sky.repeat.y = 3.1;
     this.sun.position.set(-22, 39, 13);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1536, 1536);
@@ -168,13 +183,14 @@ export class World {
     time: number,
     w: number,
     h: number,
-    live: LivePlay | undefined,
+    live: Moment | undefined,
     height: number,
     focus: XZ,
     tour?: Tour,
+    shot?: Shot,
   ) {
     const a = w / h;
-    const idle = !live && !f.wind && !f.swing && f.hit < 0;
+    const idle = !live && !shot && !f.wind && !f.swing && f.hit < 0;
     if (
       idle &&
       !tour &&
@@ -183,7 +199,7 @@ export class World {
       this.size === w * 10000 + h
     )
       return;
-    this.lastTime = time;
+    this.lastTime = shot || tour ? -1 : time;
     if (this.size !== w * 10000 + h) {
       this.size = w * 10000 + h;
       this.renderer.setPixelRatio(
@@ -206,8 +222,9 @@ export class World {
       cam.updateMatrixWorld();
       this.sky.repeat.x = Math.min(1, a / 1.85);
       this.sky.offset.x = (1 - this.sky.repeat.x) / 2;
-      this.sky.offset.y = 0.82 - this.sky.repeat.y;
     }
+    this.sky.repeat.y = shot && shot.t > 0.14 ? 1.08 : 3.1;
+    this.sky.offset.y = 0.82 - this.sky.repeat.y;
     if (live) {
       const cam = this.playCam;
       cam.top = height / 2;
@@ -222,9 +239,24 @@ export class World {
     const { batter, pitcher, batting, home, away } = current(s);
     const off = s.game.top ? away : home,
       def = s.game.top ? home : away;
-    const mapHeight = (value: number) => plateY - value * plateDY;
-    const aim = batting ? f.aim : f.target;
-    if (!live)
+
+    const aim = contactPoint(batting && f.hit < 0 ? f.aim : f.target);
+    let hand: T.Bone | undefined;
+    const runnersScale = live && !shot ? Math.min(3.25, height / 28) : shot ? 1 : 1.5;
+    const actionClock = live ? live.at : time;
+    const running = shot && shot.clip.homer && shot.t > 0.5;
+    if (running) {
+      const k = Math.min(1, (shot.t - 0.5) / 4.6);
+      this.actor(
+        off.id,
+        batter.number,
+        'runner',
+        { x: k * 19.4, z: -k * 19.4 },
+        0.75 * pi,
+        time,
+        'run',
+      );
+    } else if (!live)
       this.actor(
         off.id,
         batter.number,
@@ -232,65 +264,85 @@ export class World {
         { x: -0.97, z: 0 },
         0,
         time,
-        f.swing ? 'swing' : 'idle',
-        f.swing,
+        f.swing ? 'swing' : f.ready ? 'ready' : 'idle',
+        f.swing || f.ready,
         1,
         0,
-        mapHeight(aim.y),
-        aim.x * plateX,
+        aim.y,
+        aim.x,
       );
     for (let i = 0; i < stations.length; i++) {
-      if (!live && i === 1) continue;
-      const p = live?.defense[i] ?? stations[i];
+      if (!live && i === 1) {
+        // The catcher is behind the normal batting camera framing.
+        if (tour || shot) {
+          const jersey = def.batters.find((b) => b.position === '捕手')!.number;
+          this.actor(
+            def.id,
+            jersey,
+            'catcher',
+            stations[1],
+            pi,
+            time,
+            f.flight >= 0 ? 'catch' : 'idle',
+            0.6 * Math.max(0, f.flight),
+            1,
+            0,
+            aim.y,
+            -aim.x,
+          );
+        }
+        continue;
+      }
+      let p: XZ = live?.defense[i] ?? stations[i];
+      if (running && i >= 6) {
+        const goal = shot.clip.flight.at(shot.clip.end);
+        const d = Math.hypot(goal.x - p.x, goal.z - p.z);
+        const k = Math.min(0.76, Math.max(0, ((shot.t - 0.6) * (d < 64 ? 6 : 1.35)) / d));
+        p = { x: p.x + (goal.x - p.x) * k, z: p.z + (goal.z - p.z) * k };
+      }
       const n =
         i === 0
           ? pitcher.number
           : (def.batters.find((b) => b.position === positions[i])?.number ?? 9);
       const pose = live?.defense[i];
-      const active = live?.handler === i;
-      const throwing = active && live?.throwTo;
-      const catching = active && live.stage === 'glove';
-      const angle = pose?.angle ?? Math.atan2(-p.x, -p.z);
+      const chasing = running && i >= 6;
+      const angle = chasing
+        ? Math.atan2(p.x - stations[i].x, p.z - stations[i].z)
+        : (pose?.angle ?? Math.atan2(-p.x, -p.z));
       const y = i === 0 ? Math.max(0, 0.25 * (1 - Math.hypot(p.x, p.z + 18.44) / 2.75)) : 0;
-      this.actor(
+      const model = this.actor(
         def.id,
         n,
-        i === 0 && !live ? 'pitcher' : 'fielder',
+        i === 0 && !live ? 'pitcher' : i === 1 ? 'catcher' : 'fielder',
         p,
         angle,
-        time,
-        pose?.running
-          ? 'run'
-          : throwing
-            ? 'throw'
-            : catching
-              ? 'catch'
-              : !live && i === 0 && f.wind
-                ? 'pitch'
-                : 'idle',
-        throwing
-          ? Math.min(1, throwing.elapsed * 3.6)
-          : catching
-            ? Math.min(1, live.gloveTime * 4)
-            : f.wind,
-        live ? Math.min(3.25, height / 28) : i === 0 ? 1.26 : 1.52,
+        actionClock + i * 0.158,
+        pose?.action ?? (chasing ? 'run' : i === 0 && f.wind ? 'pitch' : 'idle'),
+        pose?.k ?? f.wind,
+        live ? runnersScale : i === 0 ? moundScale : shot ? 1 : 1.52,
         y,
+        pose?.height,
       );
+      if (
+        (!live && i === 0 && f.wind > 0 && f.wind < 0.7 && f.flight < 0) ||
+        (live && live.handler === i && live.throwing !== undefined && live.throwing < 0.13)
+      )
+        hand = model.throwHand;
     }
     if (live) {
-      for (const r of live.runners)
-        if (r.active)
-          this.actor(
-            off.id,
-            r.jersey,
-            'runner',
-            r.point,
-            r.facing,
-            time,
-            r.moving ? 'run' : 'idle',
-            0,
-            Math.min(3.25, height / 28),
-          );
+      for (const r of live.runners) {
+        this.actor(
+          off.id,
+          r.jersey!,
+          'runner',
+          r,
+          r.angle,
+          actionClock + r.jersey! * 0.127,
+          r.action,
+          r.k,
+          runnersScale,
+        );
+      }
     } else {
       s.game.bases.forEach((jersey, i) => {
         if (jersey)
@@ -303,7 +355,7 @@ export class World {
             time,
             'idle',
             0,
-            1.5,
+            runnersScale,
           );
       });
     }
@@ -318,47 +370,24 @@ export class World {
       }
     }
     this.ball.visible = false;
-    if (live) {
-      this.setBall(live.ball.x, live.ball.y, live.ball.z, height * 0.0085, time);
+    if (hand) {
+      const p = hand.getWorldPosition(this.contact);
+      this.setBall(p.x, p.y, p.z, 0.056 * runnersScale, actionClock);
+    } else if (live) {
+      if (live.stage === 'chase' || live.stage === 'throw')
+        this.setBall(
+          live.ball.x,
+          live.ball.y,
+          live.ball.z,
+          shot ? 0.061 : height * 0.008,
+          actionClock,
+        );
     } else if (f.departure) {
-      const b = f.departure,
-        weight = Math.max(0, 1 - f.hit * 4);
-      this.setBall(
-        b.x + weight * f.target.x * plateX,
-        b.y + weight * (mapHeight(f.target.y) - 1),
-        b.z,
-        0.077,
-        time,
-      );
-    } else if (f.hit >= 0 && f.hit < 1) {
-      const k = f.hit;
-      if (f.grounder)
-        this.setBall(
-          f.target.x * plateX + f.direction * 15 * k,
-          Math.abs(mapHeight(f.target.y) * (1 - 5 * k)) + 0.06,
-          -k * 24,
-          0.074,
-          time,
-        );
-      else
-        this.setBall(
-          f.target.x * plateX + f.direction * 66 * k,
-          mapHeight(f.target.y) + Math.sin(k * pi) * (f.homer ? 32 : 14),
-          -k * (f.homer ? 124 : 33),
-          0.072 + k * 0.42,
-          time,
-        );
+      const b = f.departure;
+      this.setBall(b.x, b.y, b.z, shot ? 0.061 : 0.077, shot ? shot.t : time);
     } else if (f.flight >= 0 && f.hit < 0) {
-      const k = f.flight,
-        curve = f.kind === 'カーブ' ? 1 : f.kind === 'スライダー' ? -0.91 : 0;
-      const bend = f.kind === 'フォーク' ? 0.61 : curve ? 0.44 : 0.23;
-      this.setBall(
-        -0.55 * (1 - k) + f.target.x * plateX * k + curve * 0.33 * Math.sin(pi * k),
-        2.4 * (1 - k) + mapHeight(f.target.y) * k + bend * Math.sin(pi * k),
-        -17.75 * (1 - k),
-        0.077,
-        time,
-      );
+      const p = delivery(f.kind, f.flight, origin, f.target, f.speed ?? 145);
+      this.setBall(p.x, p.y, p.z, shot ? 0.057 : 0.077, f.flight * 1.42);
     }
     this.stadium.update(s, time);
     if (tour) {
@@ -377,10 +406,24 @@ export class World {
       cam.lookAt(focusX, wide ? 0 : mound ? 1.45 : 1.08, focusZ);
       cam.updateProjectionMatrix();
     }
-    const camera = tour ? this.tourCam : live ? this.playCam : this.batCam;
+    if (shot) broadcastCamera(this.director, shot, a);
+    const camera = (this.active = shot
+      ? this.director
+      : tour
+        ? this.tourCam
+        : live
+          ? this.playCam
+          : this.batCam);
+    if (shot && this.cache) {
+      this.cacheKey = '';
+      this.stadium.visible = true;
+      this.scene.background = this.sky;
+      this.renderer.render(this.scene, camera);
+      return;
+    }
     if (this.cache) {
       // Software WebGL spends most of its time rasterising the stands.
-      // Both cameras are stationary during a play, so reuse that pass until
+      // Reuse the field or plate view until
       // the camera or scoreboard changes. Actors remain live 3D geometry.
       const key = [
         tour?.subject,
@@ -421,7 +464,10 @@ export class World {
     return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2 };
   }
   projectedBall(w: number, h: number) {
-    const v = this.contact.clone().project(this.batCam);
-    return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2 };
+    return this.project(this.contact, w, h);
+  }
+  project(p: Position, w: number, h: number) {
+    const v = new T.Vector3(p.x, p.y, p.z).project(this.active);
+    return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2, visible: Math.abs(v.z) < 1 };
   }
 }

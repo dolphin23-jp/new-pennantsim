@@ -1,5 +1,6 @@
 // Units are metres and seconds. A runner's progress is measured in basepaths
 // (0 = batter's box, 1 = first, ... 4 = a run across the plate).
+import { battedBall, thrownBall, throwDuration, type Contact, type Trajectory } from './trajectory';
 import { current, type PlayOutcome, type ResultCode, type Season } from './engine';
 export interface XZ {
   x: number;
@@ -93,6 +94,7 @@ export class LivePlay {
   readonly primary: number;
   readonly target: XZ;
   readonly flight: number;
+  readonly trajectory: Trajectory;
   readonly fly: boolean;
   readonly ground: boolean;
   readonly initialOuts: number;
@@ -103,7 +105,7 @@ export class LivePlay {
   note = '';
   noteTime = 0;
   private groundMiss = false;
-  private pickupSpot: XZ | null = null;
+  private pickupSpot: (XZ & { y: number }) | null = null;
   private held = 0;
   private forcedThird = false;
   private reaction = 0.35;
@@ -116,6 +118,7 @@ export class LivePlay {
     s: Season,
     public code: ResultCode,
     direction: number,
+    contact?: Contact,
   ) {
     const { batting, away, home, batter } = current(s);
     this.batting = batting;
@@ -153,7 +156,9 @@ export class LivePlay {
       else if (reach < 4) this.target.x += (home.x > 0 ? -1 : 1) * 5;
     }
     this.initialAim = { ...this.target };
-    this.flight = this.ground ? 2.05 : code === 'SF' ? 4.8 : this.fly || deep ? 3.65 : 2.95;
+    this.trajectory = battedBall(code, this.initialAim, contact);
+    this.flight = this.trajectory.duration;
+    this.ball = this.trajectory.at(0);
     this.cover = [
       0,
       this.primary === 2 ? 0 : 2,
@@ -304,7 +309,7 @@ export class LivePlay {
           if (!r.active || r.destination <= r.start + 1) continue;
           const n = r.destination;
           const arrival = ((n - r.progress) * 27.43) / r.speed;
-          if (arrival > dist(this.field, bases[n]) / 32 + 1.8)
+          if (arrival > throwDuration(dist(this.field, bases[n])) + 1.62)
             r.destination = Math.max(r.reached, n - 1);
         }
       }
@@ -326,7 +331,7 @@ export class LivePlay {
         if (arrival < 0.75) return 0;
         continue;
       }
-      const margin = arrival - dist(this.field, bases[n]) / 32 - 0.22;
+      const margin = arrival - throwDuration(dist(this.field, bases[n])) - 0.22;
       const score = (margin > 0 ? 10 : 0) + n * 0.65 + Math.min(0, margin);
       if (score > best) {
         base = n;
@@ -337,7 +342,7 @@ export class LivePlay {
   }
   private send(n: number) {
     const from = { x: this.field.x, z: this.field.z };
-    this.throwTo = { from, base: n, elapsed: 0, duration: 0.18 + dist(from, bases[n]) / 32 };
+    this.throwTo = { from, base: n, elapsed: 0, duration: throwDuration(dist(from, bases[n])) };
     this.field.angle = Math.atan2(bases[n].x - from.x, bases[n].z - from.z);
     this.queued = 0;
     this.held = 0;
@@ -393,20 +398,11 @@ export class LivePlay {
       dt -= step;
     }
   }
-  private trackBall(k: number, past: number) {
-    this.ball = {
-      ...between(bases[0], this.target, k),
-      y: this.ground
-        ? 0.12 + 0.75 * Math.abs(Math.cos(k * Math.PI * 3)) * (1 - k)
-        : Math.max(0.15, 1 + 4 * (this.fly ? 16 : 7) * k * (1 - k) - past * 7),
-    };
-  }
   private tick(dt: number, dx: number, dz: number) {
     this.elapsed += dt;
     this.noteTime -= dt;
-    const k = Math.min(1, this.elapsed / this.flight);
     if (this.elapsed < this.reaction) {
-      this.trackBall(k, 0);
+      this.ball = this.trajectory.at(this.elapsed);
       return;
     }
     for (let n = 1; n <= 4; n++) {
@@ -417,28 +413,11 @@ export class LivePlay {
     if (this.stage === 'chase') {
       const past = Math.max(0, this.elapsed - this.flight);
       const deep = this.code === '2B' || this.code === '3B';
+      this.ball = this.trajectory.at(this.elapsed);
       if (past > 0 && (!this.fly || this.groundMiss)) {
-        const roll = this.ground
-          ? Math.min(14, past * 6)
-          : deep
-            ? Math.min(17, past * 10)
-            : Math.min(5, past * 3);
-        const p = between(bases[0], this.initialAim, 1 + roll / dist(bases[0], this.initialAim));
-        // Bound deep hits at the fence. Gap shots can carom laterally along it.
-        if (deep) {
-          const x = p.x / 81,
-            z = (p.z + 43) / 71;
-          const radius = Math.hypot(x, z);
-          if (radius > 1) {
-            const turn = this.code === '3B' ? Math.min(0.42, Math.max(0, past - 1.7) * 0.21) : 0;
-            const a = Math.atan2(x, -z) - Math.sign(x || 1) * turn;
-            p.x = 81 * Math.sin(a);
-            p.z = -43 - 71 * Math.cos(a);
-          }
-        }
-        Object.assign(this.target, p);
+        this.target.x = this.ball.x;
+        this.target.z = this.ball.z;
       }
-      this.trackBall(k, past);
       const manual = !this.batting && past < 2.9;
       this.field.running = false;
       if (manual && (dx || dz)) {
@@ -452,12 +431,12 @@ export class LivePlay {
         this.pursue(this.handler, to, manual ? 8.3 : this.code === '1B' ? 5.7 : 7.6, dt);
       }
       this.field.z = Math.min(this.field.z, 1);
-      const ratio = Math.hypot(this.field.x / 82, (this.field.z + 43) / 72);
+      const ratio = Math.hypot(this.field.x / 83.65, (this.field.z + 43) / 72.65);
       if (ratio > 1) {
         this.field.x /= ratio;
         this.field.z = -43 + (this.field.z + 43) / ratio;
       }
-      if (k === 1) {
+      if (this.elapsed >= this.flight) {
         if (dist(this.field, this.target) < 2.45) this.pickup();
         else if (!this.groundMiss) {
           this.groundMiss = true;
@@ -470,23 +449,34 @@ export class LivePlay {
     } else if (this.stage === 'throw' && this.throwTo) {
       const tr = this.throwTo;
       tr.elapsed += dt;
-      const k = clamp((tr.elapsed - 0.13) / (tr.duration - 0.13), 0, 1);
-      this.ball = { ...between(tr.from, bases[tr.base], k), y: 1.3 + 10 * k * (1 - k) };
-      if (k >= 1) this.receive(tr.base);
+      this.ball = thrownBall(tr.from, bases[tr.base], tr.elapsed, tr.duration);
+      if (tr.elapsed >= tr.duration) this.receive(tr.base);
     } else {
       this.gloveTime += dt;
       const source = this.held ? bases[this.held] : (this.pickupSpot ?? this.field);
-      this.ball = { ...between(source, this.field, Math.min(1, this.gloveTime / 0.18)), y: 1.2 };
+      const transferProgress = Math.min(1, this.gloveTime / 0.18);
+      const caughtAt = this.held ? 1.28 : (this.pickupSpot?.y ?? 1.2);
+      this.ball = {
+        ...between(source, this.field, transferProgress),
+        y: caughtAt + (1.2 - caughtAt) * transferProgress,
+      };
       this.checkTag();
       if (this.done) return;
       if (this.queued === this.held) this.queued = 0;
       const n = this.queued || (this.batting || this.gloveTime > 1.45 ? this.cpuThrow() : 0);
-      // An outfielder making a deep, over-the-shoulder catch must plant
-      // and turn before the first throw. Later relays use a normal transfer.
-      const transfer = this.caught && this.throws === 0 && this.code === 'SF' ? 1.04 : 0.22;
+      // Set the feet after charging a single or turning on a deep fly.
+      // A relay from the bag needs only a quick glove-to-hand transfer.
+      const transfer =
+        this.throws > 0
+          ? 0.22
+          : this.caught && this.code === 'SF'
+            ? 1.04
+            : this.code === '1B'
+              ? 0.87
+              : 0.22;
       if (this.gloveTime > transfer && n && this.pending.length) {
         // A throw must not magically pull the covering fielder to the bag.
-        const duration = 0.18 + dist(this.field, bases[n]) / 32;
+        const duration = throwDuration(dist(this.field, bases[n]));
         if (dist(this.defense[this.cover[n]], bases[n]) < duration * 8.6) this.send(n);
       } else if (
         !this.pending.length &&

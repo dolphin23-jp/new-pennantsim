@@ -1,7 +1,7 @@
 import * as T from 'three';
 
-type Role = 'batter' | 'pitcher' | 'fielder' | 'runner';
-type Action = 'idle' | 'swing' | 'pitch' | 'run' | 'throw' | 'catch';
+type Role = 'catcher' | 'batter' | 'pitcher' | 'fielder' | 'runner';
+type Action = 'ready' | 'slide' | 'idle' | 'swing' | 'pitch' | 'run' | 'throw' | 'catch';
 type P = [number, number, number];
 type Ring = [height: number, radius: number, depth?: number, offsetX?: number, offsetZ?: number];
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -195,7 +195,7 @@ class KitBuilder {
   }
 }
 
-function body(b: KitBuilder, team: number, batting: boolean) {
+function body(b: KitBuilder, team: number, batting: boolean, receiving: boolean) {
   const shirt = b.bone(),
     head = b.bone(),
     hips = b.bone();
@@ -295,6 +295,26 @@ function body(b: KitBuilder, team: number, batting: boolean) {
   }
   b.rounded(head, 0xe98856, [0, -0.071, 0.151], [0.014, 0.016, 0.018]);
   b.rounded(head, 0x893931, [0, -0.098, 0.14], [0.029, 0.004, 0.006]);
+  if (b.distant) {
+    // Keep eyes visible during a close play even on the lighter infield rig.
+    for (const side of [-1, 1])
+      b.shape(
+        head,
+        ink,
+        [
+          [-0.027, 0],
+          [0, 0.016, 0.016],
+          [0.026, 0],
+        ],
+        6,
+        [side * 0.051, -0.038, 0.133],
+        [0, side * 0.425, side * 0.25],
+      );
+  }
+  if (receiving) {
+    catcherGear(b, shirt, head, blue);
+    return { shirt, head, hips };
+  }
   const radius = batting ? 0.171 : 0.156;
   b.shape(
     head,
@@ -341,6 +361,95 @@ function body(b: KitBuilder, team: number, batting: boolean) {
     }
   }
   return { shirt, head, hips };
+}
+// The mask, padded bib and knee guards are skinned into the same draw call.
+function catcherGear(b: KitBuilder, shirt: T.Bone, head: T.Bone, teamColor: number) {
+  const navy = 0x162847,
+    piping = 0x31466a,
+    steel = 0x8b99ab;
+  b.shape(
+    shirt,
+    ink,
+    [
+      [-0.008, 0],
+      [0, 0.138, 0.066, 0, 0.124],
+      [0.09, 0.167, 0.081, 0, 0.113],
+      [0.337, 0.227, 0.128, 0, 0.082],
+      [0.44, 0.242, 0.125, 0, 0.054],
+      [0.492, 0.164, 0.093, 0, 0.056],
+      [0.51, 0],
+    ],
+    16,
+  );
+  for (let i = 0; i < 5; i++) {
+    b.rounded(
+      shirt,
+      i % 2 ? 0x1e3459 : navy,
+      [0, 0.055 + i * 0.08, 0.177],
+      [0.149 + i * 0.015, 0.047, 0.047],
+    );
+  }
+  for (const side of [-1, 1]) {
+    b.rounded(
+      shirt,
+      navy,
+      [side * 0.184, 0.452, 0.038],
+      [0.106, 0.065, 0.154],
+      [0, 0, -side * 0.39],
+    );
+    b.rounded(
+      shirt,
+      teamColor,
+      [side * 0.159, 0.461, 0.104],
+      [0.066, 0.023, 0.087],
+      [0, 0, -side * 0.39],
+    );
+    b.rounded(head, navy, [side * 0.139, -0.039, 0], [0.052, 0.098, 0.117]);
+    b.rounded(head, teamColor, [side * 0.179, -0.037, 0], [0.011, 0.053, 0.058]);
+  }
+  b.shape(
+    head,
+    navy,
+    [
+      [-0.006, 0.174, 0.201],
+      [0.124, 0.162, 0.181],
+      [0.195, 0.116, 0.125],
+      [0.226, 0],
+    ],
+    20,
+    [0, 0, -0.012],
+  );
+  b.rounded(head, piping, [0, 0.01, 0.087], [0.192, 0.026, 0.14]);
+  b.rounded(head, ink, [0, -0.166, 0.114], [0.115, 0.052, 0.087]);
+  b.rounded(head, navy, [0, -0.238, 0.127], [0.078, 0.067, 0.036]);
+  // Three bent crossbars leave a clear eye opening above the cheek pads.
+  const bar = (a: P, z: P) => {
+    const start = v(...a),
+      end = v(...z),
+      axis = end.clone().sub(start);
+    const rot = new T.Euler().setFromQuaternion(
+      new T.Quaternion().setFromUnitVectors(up, axis.clone().normalize()),
+    );
+    b.shape(
+      head,
+      steel,
+      [
+        [-0.006, 0.008],
+        [axis.length() + 0.006, 0.008],
+      ],
+      6,
+      a,
+      [rot.x, rot.y, rot.z],
+    );
+  };
+  for (const y of [0.008, -0.091, -0.151]) {
+    bar([-0.108, y, 0.213], [0.108, y, 0.213]);
+    for (const s of [-1, 1]) bar([s * 0.108, y, 0.213], [s * 0.164, y, 0.062]);
+  }
+  for (const s of [-1, 1]) {
+    bar([s * 0.117, 0.027, 0.178], [s * 0.102, -0.174, 0.207]);
+    bar([s * 0.043, -0.091, 0.212], [s * 0.043, -0.174, 0.202]);
+  }
 }
 function limb(b: KitBuilder, team: number, side: number, offense: boolean) {
   const blue = kit[team],
@@ -538,36 +647,90 @@ function mix(p: number, start: number, end: number) {
   const x = T.MathUtils.clamp((p - start) / (end - start), 0, 1);
   return x * x * (3 - 2 * x);
 }
-function track(p: number, keys: [number, ...P][]) {
-  const i = Math.max(
-    1,
-    keys.findIndex((k) => k[0] >= p),
-  );
-  const [a, x, y, z] = keys[i - 1],
-    [b, xx, yy, zz] = keys[i];
-  const w = (p - a) / (b - a);
-  return v(x + (xx - x) * w, y + (yy - y) * w, z + (zz - z) * w);
+
+// Local extrema stop, but a hand driving through the release or a bat
+// sweeping through contact keeps its velocity. Harmonic tangents prevent
+// overshoot at foot plants, even on a nonuniform animation timeline.
+type Key = [time: number, ...P];
+function track(p: number, keys: Key[]) {
+  let i = 1;
+  while (i < keys.length - 1 && keys[i][0] < p) i++;
+  const a = keys[i - 1],
+    b = keys[i],
+    span = b[0] - a[0];
+  const u = (p - a[0]) / span,
+    v1 = 1 - u;
+  const slope = (a: Key, b: Key, d: number) => (b[d] - a[d]) / (b[0] - a[0]);
+  const tangent = (x: number, y: number) => (x * y <= 0 ? 0 : (2 * x * y) / (x + y));
+  const coordinate = (d: number) => {
+    const delta = slope(a, b, d);
+    const left = i === 1 ? 0 : tangent(slope(keys[i - 2], a, d), delta);
+    const right = i === keys.length - 1 ? 0 : tangent(delta, slope(b, keys[i + 1], d));
+    return a[d] + (b[d] - a[d]) * (3 - 2 * u) * u * u + span * u * v1 * (v1 * left - u * right);
+  };
+  return v(coordinate(1), coordinate(2), coordinate(3));
 }
+
+// Model space at pitch progress .7, used by the ball after it leaves the hand.
+export const pitchRelease = [-0.43, 1.81, 0.99] as const;
+
+const stepCycle: Key[] = [
+  // fore-aft position, ankle height, toe pitch
+  [0, 0.29, 0.092, 0],
+  [0.13, -0.1, 0.092, 0],
+  [0.22, -0.39, 0.17, 0.47],
+  [0.34, -0.585, 0.389, 1.09],
+  [0.47, -0.44, 0.58, 1.38],
+  [0.62, -0.086, 0.508, 0.84],
+  [0.76, 0.25, 0.378, 0.38],
+  [0.91, 0.418, 0.191, 0.035],
+  [1, 0.29, 0.092, 0],
+];
 
 export class Athlete extends T.Group {
   private skin: T.SkinnedMesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private body: ReturnType<typeof body>;
   private limbs: ReturnType<typeof limb>[];
-  private bat?: T.Bone;
+  readonly bat?: T.Bone;
   readonly throwHand: T.Bone;
+  private readonly cadence: number;
   constructor(
     teamId: number,
     jersey: number,
     private role: Role,
+    atlas = lettering(teamId, jersey),
   ) {
     super();
     const b = new KitBuilder(role === 'fielder' || role === 'runner'),
       o = role === 'runner' || role === 'batter';
-    this.body = body(b, teamId, o);
+    this.body = body(b, teamId, o, role === 'catcher');
     this.limbs = [limb(b, teamId, -1, o), limb(b, teamId, 1, o)];
+    if (role === 'catcher') {
+      this.limbs[1].hand.scale.setScalar(1.14);
+      for (const { shin } of this.limbs) {
+        b.shape(shin, ink, [
+          [-0.22, 0],
+          [-0.125, 0.117],
+          [0.17, 0.113],
+          [0.4, 0.093],
+          [0.83, 0.069],
+          [0.85, 0],
+        ]);
+        b.shape(shin, 0x32496b, [
+          [0.19, 0.116],
+          [0.236, 0.112],
+          [0.242, 0.093],
+        ]);
+        b.shape(shin, kit[teamId], [
+          [0.68, 0.082],
+          [0.716, 0.079],
+        ]);
+      }
+    }
     this.throwHand = this.limbs[0].hand;
+    this.cadence = ((teamId * 13 + jersey * 7) % 19) / 19;
     if (role === 'batter') this.bat = makeBat(b);
-    this.skin = b.build(lettering(teamId, jersey));
+    this.skin = b.build(atlas);
     this.add(this.skin);
     this.pose(0, 'idle', 0);
   }
@@ -580,149 +743,354 @@ export class Athlete extends T.Group {
   pose(time: number, action: Action, progress: number, targetHeight = 0.93, targetX = 0) {
     const p = T.MathUtils.clamp(progress, 0, 1);
     const { shirt, head, hips } = this.body;
-    const bob = Math.sin(time * 3);
+    const bob = Math.sin(time * 3 + this.cadence * 2 * pi);
     const sprint = action === 'run';
-    const stride = time * 15;
-    const moving = action === 'throw' || action === 'pitch';
+    const sliding = action === 'slide';
     const catcher = action === 'catch';
     const throwing = action === 'throw';
-    const batting = !!this.bat && !sprint;
+    const pitching = action === 'pitch' || (this.role === 'pitcher' && action === 'idle');
+    const batting = !!this.bat && !sprint && !sliding;
     const hands = [v(), v()],
       feet = [v(), v()];
-    const shoeYaws = [0, 0];
+    const shoeYaws = [0, 0],
+      shoePitch = [0, 0];
+    const elbows = [v(-0.42, -0.73, -1), v(0.42, -0.73, -1)];
+    const knees = [v(-0.22, 0, 1), v(0.22, 0, 1)];
     const hip = v(0, 0.95, 0);
     let yaw = 0,
       hipYaw = 0,
       headYaw = 0,
       bend = 0.16,
-      tilt = 0;
-    if (this.bat) this.bat.scale.setScalar(sprint ? 0.0001 : 1);
-    if (batting && this.bat) {
+      tilt = 0,
+      gaze = 0.1;
+    let glove = 0;
+    if (this.bat) this.bat.scale.setScalar(batting ? 1 : 0.0001);
+    if (this.role === 'catcher' && (action === 'idle' || catcher)) {
+      const reach = catcher ? mix(p, 0.03, 0.6) * (1 - mix(p, 0.66, 1)) : 0;
+      const sideways = T.MathUtils.clamp(targetX, -0.38, 0.38) * reach;
+      const lift = (T.MathUtils.clamp(targetHeight, 0.36, 1.35) - 0.844) * reach;
+      const rise = Math.max(lift, 0) * 0.62;
+      hip.set(0.32 * sideways, 0.427 + 0.009 * bob + rise, -0.051);
+      bend = 0.35 - 0.35 * lift;
+      tilt = -sideways * 0.65;
+      headYaw = 0.23 * sideways;
+      gaze = -0.05 - 0.35 * lift;
+      for (let i = 0; i < 2; i++) {
+        const sign = i * 2 - 1;
+        feet[i].set(sign * 0.294, 0.092, 0.091);
+        shoeYaws[i] = sign * 0.49;
+        knees[i].set(sign * 0.8, 0.2, 1);
+      }
+      // Hide the throwing hand behind the right leg.
+      hands[0].set(-0.185, 0.378 + rise, -0.131);
+      elbows[0].set(-1, 0, -0.25);
+      hands[1].set(
+        0.057 + sideways,
+        0.844 + lift + 0.014 * bob,
+        0.619 - 0.13 * Math.abs(lift) - 0.068 * Math.abs(sideways),
+      );
+      elbows[1].set(0.42, -1, -0.1);
+      glove = -0.061 - 0.71 * lift;
+    } else if (batting && this.bat) {
       const s = action === 'swing' ? p : 0;
-      const load = mix(s, 0, 0.21),
-        sweep = mix(s, 0.21, 0.69),
-        end = mix(s, 0.53, 1);
-      const drop = T.MathUtils.clamp(0.99 - targetHeight, -0.6, 0.64);
-      const reach = T.MathUtils.clamp(targetX, -0.53, 0.53);
-      const extension = mix(s, 0.22, 0.45) * (1 - mix(s, 0.56, 0.85));
+      const ready = action === 'swing' ? 1 : action === 'ready' ? p : 0;
+      const load = mix(ready, 0.04, 0.77),
+        stride = mix(ready, 0.67, 1);
+      // The front leg lands before the pelvis opens. The shoulders trail
+      // the hips, then the wrists turn the barrel through the strike zone.
+      const plant = mix(s, 0, 0.19),
+        shift = mix(s, 0.015, 0.52);
+      const pelvis = mix(s, 0.045, 0.57),
+        turn = mix(s, 0.16, 0.68),
+        finish = mix(s, 0.54, 0.97);
+      const drop = T.MathUtils.clamp(0.99 - targetHeight, -0.6, 0.72);
+      const reach = T.MathUtils.clamp(targetX, -0.54, 0.54);
+      const extension = mix(s, 0.16, 0.46) * (1 - mix(s, 0.53, 0.84));
+      const hold = 1 - load;
       hip.set(
-        0.005,
-        0.844 + 0.008 * bob - 0.045 * load + 0.065 * sweep - 0.09 * drop * extension,
-        0.024 + 0.07 * load - 0.235 * sweep,
+        0.005 - 0.048 * load + 0.049 * shift + extension * reach * 0.37,
+        0.844 +
+          0.008 * bob * hold -
+          0.026 * load -
+          0.022 * plant +
+          0.054 * shift -
+          0.13 * Math.max(0, drop) * extension,
+        0.024 + 0.146 * load - 0.059 * stride - 0.258 * shift - 0.031 * finish,
       );
-      hip.x += extension * reach * 0.39;
-      hipYaw = 2.08 - 0.22 * load + 1.23 * sweep;
-      yaw = 3.15 - 0.46 * load + 0.67 * sweep + 0.37 * end;
-      headYaw = 1.82 + 0.82 * sweep;
-      bend = 0.095 + extension * drop * 0.38;
-      tilt = -0.07 - 0.15 * sweep;
-      feet[0].set(-0.223, 0.092 + 0.05 * sweep, 0.356 - 0.124 * sweep);
+      hipYaw = 2.08 - 0.57 * load + 1.52 * pelvis + 0.15 * finish;
+      yaw = 3.03 - 1.45 * load + 1.59 * turn + 0.49 * finish;
+      headYaw = 2.05 + 0.31 * load - 0.58 * extension + 0.83 * turn;
+      bend =
+        0.102 + 0.115 * load - 0.132 * turn + extension * (drop * 0.4 + 0.92 * Math.max(0, reach));
+      tilt =
+        -0.059 +
+        0.121 * load -
+        0.252 * turn -
+        0.126 * extension * drop +
+        extension * Math.max(0, reach) * 0.52;
+      gaze = 0.097 + extension * (0.28 + drop * 0.63) - 0.095 * finish;
+      const heel = mix(s, 0.19, 0.59);
+      // Rotate the trail shoe about its toe instead of its ankle.
+      shoePitch[0] = 0.65 * heel;
+      shoeYaws[0] = 1.14 + 1.17 * heel;
+      feet[0].set(
+        -0.043 - 0.196 * Math.sin(shoeYaws[0]) * Math.cos(shoePitch[0]),
+        0.092 + 0.096 * heel,
+        0.372 - 0.196 * Math.cos(shoeYaws[0]) * Math.cos(shoePitch[0]),
+      );
+      const kick = load * (1 - plant);
       feet[1].set(
-        0.24,
-        0.092 + 0.099 * Math.sin(pi * mix(s, 0, 0.4)),
-        -0.34 - 0.15 * mix(s, 0.2, 0.42),
+        0.24 - 0.138 * kick + 0.045 * reach * plant,
+        0.092 + 0.204 * kick - 0.09 * stride * (1 - plant),
+        -0.34 + 0.25 * load - 0.226 * stride - 0.142 * plant,
       );
-      shoeYaws[0] = 1.14 + 1.07 * sweep;
-      shoeYaws[1] = 1.93 + 0.66 * sweep;
+      shoePitch[1] = kick * 0.52;
+      shoeYaws[1] = 1.93 - 0.32 * kick + 0.77 * plant;
+      knees[0].set(1, 0, 0.22).lerp(v(0.58, 0, -1), heel);
+      knees[1].set(1, 0, -0.41).lerp(v(0.54, 0, -1), plant);
       const grip = track(s, [
-        [0, -0.295, 1.485 + 0.019 * bob, 0.032],
-        [0.18, -0.245, 1.484, 0.228],
-        [0.26, 0.066, 1.413, 0.355],
-        [0.32, 0.378, 1.343, 0.264],
-        [0.415, 0.473, 1.166, 0.045],
-        [0.5, 0.385, 1.056, -0.206],
-        [0.59, 0.252, 1.173, -0.43],
-        [0.74, -0.18, 1.48, -0.47],
-        [1, -0.268, 1.58, -0.235],
+        [0, -0.295 + 0.477 * load, 1.485 + 0.013 * bob * hold + 0.018 * load, 0.032 + 0.33 * load],
+        [0.21, 0.305, 1.42, 0.344],
+        [0.32, 0.42, 1.288, 0.235],
+        [0.415, 0.46, 1.13, 0.047],
+        [0.5, 0.409, 1.056, -0.175],
+        [0.57, 0.298, 1.126, -0.407],
+        [0.7, -0.047, 1.343, -0.556],
+        [0.88, -0.34, 1.601, -0.355],
+        [1, -0.359, 1.544, -0.23],
       ]);
-      // The grip adjusts with the strike location. At contact the line of the
-      // bat passes through the target, including the corners of the zone.
-      grip.y -= extension * drop * 0.61;
-      grip.x += extension * reach * (reach > 0 ? 0.83 : 0.61);
+      // As the toe comes up, keep the hands behind the helmet.
+      grip.z += 0.16 * Math.sin(load * pi) * (1 - plant);
+      grip.y -= extension * drop * 0.635;
+      grip.x += extension * reach * (reach > 0 ? 0.78 : 0.61);
       const axis = track(s, [
-        [0, -0.446 + 0.025 * bob, 0.89, 0.21],
-        [0.15, -0.518, 0.963, 0.33],
-        [0.31, -0.06, 0.52, 0.86],
-        [0.42, 0.49, 0.023, 0.83],
-        [0.5, 0.97 + reach - grip.x, targetHeight - grip.y, 0.206],
-        [0.585, 0.38, 0.14, -0.898],
-        [0.78, -0.794, 0.54, -0.072],
-        [1, 0.11, 0.808, 0.596],
+        [
+          0,
+          -0.446 + 0.091 * load + 0.046 * bob * hold,
+          0.89 + 0.02 * load,
+          0.21 + 0.17 * load - 0.08 * bob * hold,
+        ],
+        [0.18, -0.182, 0.718, 0.763],
+        [0.31, 0.084, 0.296, 0.932],
+        [0.416, 0.629, 0.015, 0.745],
+        [0.5, 0.97 + reach - grip.x, targetHeight - grip.y, 0.175],
+        [0.576, 0.603, 0.027, -0.817],
+        [0.69, -0.312, 0.462, -0.817],
+        [0.842, -0.766, 0.512, 0.412],
+        [1, -0.27, 0.334, 0.905],
       ]).normalize();
       this.bat.position.copy(grip);
       this.bat.quaternion.setFromUnitVectors(up, axis);
       hands[0].copy(grip).addScaledVector(axis, 0.047);
       hands[1].copy(grip).addScaledVector(axis, -0.047);
+      elbows[0]
+        .set(0.12, -0.36, -1)
+        .lerp(v(-0.55, -0.42, 1), load)
+        .lerp(v(-0.6, -1, 0.18), turn);
+      elbows[1]
+        .set(-1, -0.34, 0.46)
+        .lerp(v(0.07, -0.88, -1), load)
+        .lerp(v(-0.5, -0.46, -1), turn);
     } else if (sprint) {
-      const swing = Math.sin(stride);
-      hip.y = 0.902 + 0.054 * Math.abs(swing);
-      yaw = 0.33 * swing;
-      hipYaw = -0.19 * swing;
-      bend = 0.29;
+      // Opposite arms and legs advance together. Plant, toe-off, heel
+      // recovery and knee drive occupy different fractions of a stride.
+      const phase = (time * (2.33 + 0.12 * this.cadence) + this.cadence) % 1;
+      const rotation = Math.cos((phase + 0.073) * 2 * pi);
+      hip.y = 0.881 - 0.043 * Math.cos((phase - 0.065) * 4 * pi);
+      hip.x = 0.024 * rotation;
+      yaw = -0.335 * rotation;
+      hipYaw = 0.212 * rotation;
+      bend = 0.284 - 0.04 * Math.sin(4 * pi * phase);
+      tilt = 0.065 * rotation;
+      headYaw = 0.065 * rotation;
+      gaze = 0.026;
       for (let i = 0; i < 2; i++) {
         const sign = i * 2 - 1;
-        const lift = Math.max(0, sign * Math.cos(stride));
-        feet[i].set(sign * 0.108, 0.092 + lift * 0.47, sign * 0.44 * swing - 0.12 * lift);
-        hands[i].set(
-          sign * (0.26 + 0.08 * sign * swing),
-          1.055 - 0.178 * sign * swing,
-          0.2 - 0.41 * sign * swing,
-        );
+        const step = (phase + 0.5 * i) % 1;
+        const foot = track(step, stepCycle);
+        feet[i].set(sign * 0.109, foot.y, foot.x);
+        shoePitch[i] = foot.z;
+        const drive = -Math.cos((step + 0.071) * 2 * pi);
+        hands[i].set(sign * (0.238 - 0.08 * drive), 1.117 + 0.303 * drive, 0.265 + 0.374 * drive);
+        elbows[i].set(sign * 0.31, -1, -1);
       }
-    } else if (moving || (this.role === 'pitcher' && !catcher)) {
-      const t = moving ? p : 0;
-      const coil = mix(t, 0.1, 0.33) * (1 - mix(t, 0.36, 0.66)),
-        push = mix(t, 0.42, 0.74);
-      yaw = -1.15 * coil + 0.63 * push;
-      hipYaw = -0.94 * coil + 0.42 * push;
-      const follow = mix(t, 0.65, 0.92);
+      glove = 0.9;
+    } else if (sliding) {
+      // A figure-four slide puts the lead foot at the actor origin to keep
+      // the visual arrival at the bag in sync with the simulated tag.
+      const sit = mix(p, 0, 0.59),
+        settle = mix(p, 0.5, 1);
+      hip.set(0.086 * sit, 0.866 - 0.71 * sit + 0.041 * Math.sin(pi * settle), -0.787 * sit);
+      yaw = 0.36 * sit;
+      hipYaw = 0.31 * sit;
+      bend = 0.26 - 1.09 * sit + 0.32 * settle;
+      tilt = -0.18 * sit;
+      gaze = 0.14 + 0.21 * sit;
+      feet[0].set(
+        -0.1 + 0.1 * sit,
+        0.145 + 0.216 * Math.sin(pi * mix(p, 0, 0.64)),
+        0.235 * (1 - sit),
+      );
+      feet[1].set(0.105 + 0.312 * sit, 0.137 + 0.068 * (1 - sit), -0.384 - 0.171 * sit);
+      knees[0].set(-0.19, 1, 0.33);
+      knees[1].set(1, 1, 0.37);
+      shoePitch[0] = -0.93 * sit;
+      shoePitch[1] = 0.43 - 0.79 * sit;
+      shoeYaws[1] = -0.86 * sit;
+      hands[0].set(-0.241 - 0.344 * sit, 1.074 - 0.49 * sit + 0.17 * settle, 0.094 - 0.821 * sit);
+      hands[1].set(0.259 + 0.313 * sit, 1.35 - 1.23 * sit, 0.519 - 1.579 * sit);
+      elbows[0].set(-0.26, -0.64, -1);
+      elbows[1].set(0.61, -0.13, -1);
+    } else if (pitching) {
+      const t = action === 'pitch' ? p : 0;
+      const gather = mix(t, 0.064, 0.32),
+        rock = mix(t, 0, 0.14) * (1 - mix(t, 0.17, 0.31));
+      const drive = mix(t, 0.335, 0.67),
+        open = mix(t, 0.444, 0.692),
+        unwind = mix(t, 0.54, 0.755);
+      const release = mix(t, 0.63, 0.816),
+        follow = mix(t, 0.72, 0.932),
+        recover = mix(t, 0.858, 1);
+      const rest = 1 - gather;
       hip.set(
-        -0.15 * coil + 0.083 * push,
-        0.96 + 0.059 * coil - 0.111 * push,
-        0.46 * push + 0.124 * follow,
+        -0.046 * rock - 0.145 * gather + 0.143 * drive - 0.066 * follow,
+        0.936 +
+          0.008 * bob * rest +
+          0.044 * gather -
+          0.172 * drive +
+          0.035 * release +
+          0.041 * recover,
+        -0.074 * rock - 0.045 * gather + 0.566 * drive + 0.442 * release + 0.185 * follow,
       );
-      bend = 0.09 + 0.62 * follow;
-      tilt = -0.116 * push;
-      feet[0].set(-0.176, 0.092 + 0.343 * follow, -0.076);
-      feet[1].set(
-        0.18 - 0.18 * coil,
-        0.092 + (throwing ? 0.16 : 0.51) * coil,
-        0.008 + 0.389 * coil + 0.854 * mix(t, 0.35, 0.63),
-      );
-      shoeYaws[0] = -0.23 - 0.8 * coil;
+      hipYaw = -1.26 * gather + 1.59 * open + 0.238 * follow - 0.425 * recover;
+      yaw = -1.38 * gather + 2.08 * unwind + 0.275 * follow - 0.673 * recover;
+      bend = 0.09 - 0.132 * gather + 0.167 * open + 0.887 * release - 0.587 * recover;
+      tilt = 0.12 * gather - 0.334 * unwind + 0.19 * recover;
+      headYaw = -0.21 * gather + 0.181 * drive + 0.089 * follow;
+      gaze = 0.095 - 0.146 * gather + 0.172 * release;
+      feet[0] = track(t, [
+        [0, -0.176, 0.092, -0.076],
+        [0.4, -0.176, 0.092, -0.076],
+        [0.591, -0.163, 0.149, -0.126],
+        [0.674, -0.127, 0.272, -0.087],
+        [0.759, -0.149, 0.483, 0.061],
+        [0.835, -0.409, 0.708, 0.313],
+        [0.922, -0.603, 0.401, 0.938],
+        [1, -0.374, 0.092, 1.43],
+      ]);
+      feet[1] = track(t, [
+        [0, 0.18, 0.092, 0.008],
+        [0.135, 0.191, 0.092, -0.027],
+        [0.255, -0.015, 0.518, 0.135],
+        [0.336, -0.171, 0.727, 0.239],
+        [0.429, -0.103, 0.526, 0.474],
+        [0.54, 0.071, 0.233, 0.897],
+        [0.614, 0.134, 0.092, 1.125],
+        [1, 0.134, 0.092, 1.125],
+      ]);
+      shoePitch[0] = 1.21 * mix(t, 0.55, 0.794) * (1 - mix(t, 0.87, 1));
+      shoePitch[1] = 0.641 * gather * (1 - mix(t, 0.388, 0.59));
+      shoeYaws[0] = -0.23 - 1.08 * gather + 0.963 * release;
+      shoeYaws[1] = -1.26 * gather + 1.41 * drive;
+      knees[0].set(-0.94, 0.09, 1).lerp(v(0.82, -0.4, 0.68), follow);
+      knees[1].set(-0.76, 0.21, 1).lerp(v(0.2, 0, 1), drive);
       hands[0] = track(t, [
         [0, -0.053, 1.28 + 0.01 * bob, 0.3],
-        [0.34, -0.33, 1.512, 0.07],
-        [0.52, -0.595, 1.044, -0.29],
-        [0.59, -0.758, 1.46, -0.203],
-        [0.65, -0.54, 1.954, 0.098],
-        [0.7, -0.44, 1.81, 0.55],
-        [0.77, -0.19, 1.23, 1.094],
-        [0.91, 0.357, 0.738, 0.997],
-        [1, 0.405, 0.928, 0.866],
+        [0.16, -0.141, 1.398, 0.214],
+        [0.331, -0.387, 1.487, 0.047],
+        [0.438, -0.488, 1.058, -0.143],
+        [0.533, -0.46, 0.991, -0.331],
+        [0.611, -0.452, 1.466, -0.061],
+        [0.641, -0.451, 1.595, 0.149],
+        [0.674, -0.487, 1.751, 0.548],
+        [0.7, ...pitchRelease],
+        [0.739, -0.247, 1.205, 1.636],
+        [0.804, 0.157, 0.636, 1.582],
+        [0.885, 0.425, 0.568, 1.405],
+        [1, 0.084, 0.849, 1.244],
       ]);
       hands[1] = track(t, [
         [0, 0.04, 1.31 + 0.01 * bob, 0.386],
-        [0.34, -0.26, 1.548, 0.16],
-        [0.53, 0.13, 1.45, 0.726],
-        [0.69, 0.32, 1.145, 0.58],
-        [1, 0.374, 1.065, 0.89],
+        [0.16, -0.065, 1.414, 0.298],
+        [0.331, -0.314, 1.522, 0.129],
+        [0.458, -0.245, 1.292, 0.514],
+        [0.561, -0.14, 1.353, 1.1],
+        [0.619, 0.077, 1.305, 1.208],
+        [0.699, 0.289, 1.127, 1.004],
+        [0.84, 0.375, 0.971, 1.181],
+        [1, 0.299, 0.901, 1.531],
       ]);
+      glove = -0.9 * mix(t, 0.38, 0.56) + 1.84 * mix(t, 0.58, 0.732);
+      elbows[0]
+        .lerp(v(-0.96, 0.41, 0.46), mix(t, 0.375, 0.55))
+        .lerp(v(-1, 0.13, 1.15), mix(t, 0.536, 0.66))
+        .lerp(v(-0.85, 0.62, -0.06), release);
+      elbows[1].set(0.61, -1, -0.01).lerp(v(0.24, -0.63, -1), unwind);
+    } else if (throwing) {
+      // A fielder uses a short shuffle and a compact arm action.
+      const load = mix(p, 0, 0.27),
+        drive = mix(p, 0.235, 0.58),
+        finish = mix(p, 0.52, 0.853),
+        recover = mix(p, 0.712, 1);
+      hip.set(
+        -0.109 * load + 0.137 * drive,
+        0.781 + 0.068 * load - 0.046 * finish,
+        0.217 * drive + 0.107 * finish,
+      );
+      hipYaw = -0.65 * load + 1.02 * drive - 0.31 * recover;
+      yaw = -0.996 * load + 1.73 * drive - 0.636 * recover;
+      bend = 0.31 - 0.208 * load + 0.56 * finish - 0.328 * recover;
+      tilt = -0.19 * drive + 0.193 * recover;
+      feet[0].set(-0.273, 0.092 + 0.18 * Math.sin(pi * finish), -0.125 + 0.276 * finish);
+      feet[1].set(0.24 - 0.084 * drive, 0.092 + 0.109 * Math.sin(pi * load), 0.034 + 0.542 * load);
+      hands[0] = track(p, [
+        [0, -0.063, 1.041, 0.362],
+        [0.15, -0.39, 1.085, -0.067],
+        [0.272, -0.591, 1.436, -0.272],
+        [0.375, -0.571, 1.752, 0.084],
+        [0.48, -0.32, 1.563, 0.78],
+        [0.64, 0.17, 0.837, 0.906],
+        [0.778, 0.32, 0.63, 0.731],
+        [1, -0.173, 0.844, 0.645],
+      ]);
+      hands[1] = track(p, [
+        [0, 0.061, 1.027, 0.427],
+        [0.266, 0.065, 1.173, 0.81],
+        [0.478, 0.276, 1.082, 0.58],
+        [1, 0.243, 0.789, 0.824],
+      ]);
+      elbows[0].lerp(v(-1, 0.34, 0.296), load).lerp(v(-1, 0.76, -0.43), drive);
+      glove = 0.51 * drive;
     } else {
-      const reach = catcher ? Math.sin(p * pi) : 0;
-      bend = 0.41 + 0.39 * reach;
-      feet[0].set(-0.32, 0.092, 0);
-      feet[1].set(0.32, 0.092, 0);
-      hip.y = 0.833 + 0.012 * bob - 0.21 * reach;
-      hands[0].set(-0.256, 0.813 - 0.29 * reach, 0.455);
-      hands[1].set(0.176 - 0.13 * reach, 0.733 - 0.532 * reach, 0.628);
+      const extend = catcher ? mix(p, 0, 0.6) * (1 - mix(p, 0.63, 1)) : 0;
+      const high = T.MathUtils.clamp((targetHeight - 0.7) / 1.15, 0, 1);
+      const low = T.MathUtils.clamp((0.89 - targetHeight) / 0.71, 0, 1);
+      const gather = catcher ? mix(p, 0.65, 1) : 0;
+      bend = 0.41 + (0.567 * low - 0.502 * high) * extend - 0.21 * gather;
+      feet[0].set(-0.32 - 0.085 * extend, 0.092, -0.092 * extend);
+      feet[1].set(0.32 + 0.074 * low * extend, 0.092, 0.098 * extend);
+      hip.y = 0.833 + 0.012 * bob + (0.136 * high - 0.259 * low) * extend;
+      hip.z = -0.03 * low * extend;
+      tilt = -0.165 * high * extend;
+      gaze = 0.163 + extend * (0.695 * low - 0.811 * high);
+      hands[0].set(
+        -0.256 + 0.158 * extend + 0.199 * gather,
+        0.813 + (0.46 * high - 0.382 * low) * extend + 0.256 * gather,
+        0.455 + (0.179 - 0.11 * high) * extend - 0.071 * gather,
+      );
+      hands[1].set(
+        0.176 + (0.144 * high - 0.142 * low) * extend - 0.099 * gather,
+        0.733 + (T.MathUtils.clamp(targetHeight, 0.16, 2.016) - 0.733) * extend + 0.339 * gather,
+        0.628 - (0.392 * high + 0.075 * low) * extend - 0.201 * gather,
+      );
+      glove = extend * (low * 2.672 - high * 0.444);
     }
     hips.position.copy(hip);
     hips.rotation.y = hipYaw;
     shirt.position.copy(hip);
     shirt.rotation.set(bend, yaw, tilt, 'YXZ');
     head.position.copy(v(0, 0.665, 0).applyQuaternion(shirt.quaternion)).add(hip);
-    head.rotation.set(0.064 + 0.21 * bend, headYaw, tilt * 0.42, 'YXZ');
+    head.rotation.set(gaze, headYaw, tilt * 0.42, 'YXZ');
     for (let i = 0; i < 2; i++) {
       const sign = i * 2 - 1;
       const { upper, fore, hand, thigh, shin, shoe } = this.limbs[i];
@@ -733,27 +1101,12 @@ export class Athlete extends T.Group {
         .applyQuaternion(hips.quaternion)
         .add(hip);
       hand.position.copy(hands[i]);
+      if (batting && this.bat) hand.quaternion.copy(this.bat.quaternion);
+      else hand.rotation.set(i === 1 ? glove : 0, 0, 0);
       shoe.position.copy(feet[i]);
-      shoe.rotation.set(
-        sprint ? Math.max(0, sign * Math.cos(stride)) * 1.03 : 0,
-        shoeYaws[i],
-        0,
-        'YXZ',
-      );
-      chain(
-        thigh,
-        shin,
-        socket,
-        feet[i],
-        batting ? v(1, 0, -sign * 0.32) : v(sign * 0.22, 0, 1),
-        0.425,
-      );
-      const elbow = batting
-        ? i
-          ? v(-1, -0.34, 0.46).lerp(v(-0.35, -0.71, -1), mix(action === 'swing' ? p : 0, 0.2, 0.38))
-          : v(0.15, -0.23, -1)
-        : v(sign * 0.42, -0.73, -1);
-      chain(upper, fore, shoulder, hands[i], elbow, 0.313);
+      shoe.rotation.set(shoePitch[i], shoeYaws[i], 0, 'YXZ');
+      chain(thigh, shin, socket, feet[i], knees[i], 0.425);
+      chain(upper, fore, shoulder, hands[i], elbows[i], 0.313);
     }
   }
 }

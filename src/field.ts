@@ -9,6 +9,8 @@ export type Frame = {
   aim: Point;
   power: boolean;
   wind: number;
+  ready?: number;
+  speed?: number;
   swing: number;
   flight: number;
   target: Point;

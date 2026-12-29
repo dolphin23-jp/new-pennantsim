@@ -26,7 +26,10 @@ import { View } from './view';
 import { header, deck, select, actionLabel, overlay, pitches } from './hud';
 import { page, panel, modal, story, team, type Save } from './panels';
 import { episodes } from './story';
-import { sound } from './audio';
+import { sound, muteSound } from './audio';
+import { Clip, contactPoint, releaseTime, smooth, slideProgress } from './broadcast';
+import { longBall } from './trajectory';
+import { Replay, hitStats } from './replay';
 
 const KEY = 'pennant-ace-v1';
 let warning = 0;
@@ -71,6 +74,19 @@ const fx = (cue: Parameters<typeof sound>[0]) => {
   if (save.audio) sound(cue);
 };
 const field = new View(select<HTMLCanvasElement>('canvas'));
+if (save.fixedCamera === undefined && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  save.fixedCamera = true;
+field.moving = !save.fixedCamera;
+let clip: Clip | undefined, lastClip: Clip | undefined, reel: Replay | undefined;
+let lastBounce = 0,
+  sliding = false,
+  homerCall = false;
+function leaveReel() {
+  document.body.classList.remove('replaying');
+  reel = undefined;
+  refresh();
+}
+
 const center = () => ({ x: 0, y: 0 });
 const f: Frame = {
   aim: center(),
@@ -132,6 +148,11 @@ function refresh() {
 }
 function clearFrame() {
   play = undefined;
+  clip = undefined;
+  lastBounce = 0;
+  sliding = homerCall = false;
+  f.ready = 0;
+  document.body.classList.remove('closeup', 'longBall', 'delivering');
   pendingInput = undefined;
   drill = -1;
   f.departure = undefined;
@@ -180,6 +201,21 @@ function launch() {
     pitcher.velocity - [0, 14, 12, 27, 24][pitches.indexOf(f.kind)] - Math.floor(Math.random() * 6);
   travel = ((save.slow ? 1180 : 800) * 150) / speed;
   f.showTarget = save.assist;
+  f.speed = speed;
+  document.body.classList.add('delivering');
+  if (!batting) {
+    // Preview the CPU decision without advancing the count or the RNG.
+    const edge = Math.max(Math.abs(f.target.x), Math.abs(f.target.y));
+    const next = previewPitch(s, {
+      strike: edge <= 1,
+      aim: limit(Math.max(Math.abs(f.aim.x), Math.abs(f.aim.y))),
+      timing: precision,
+      kind: f.kind,
+      speed,
+    });
+    if (fair(next) || ['miss', 'HR', 'foul'].includes(next) || (next === 'K' && edge <= 1))
+      swingAt = windup + travel - 86;
+  }
   label();
 }
 function action() {
@@ -204,11 +240,23 @@ function action() {
     launch();
   } else if (current(s).batting && swingAt === Infinity) {
     swingAt = elapsed;
+    fx('swing');
     label();
   }
 }
 function meter() {
   return 0.5 - 0.5 * Math.cos((elapsed * Math.PI) / (save.slow ? 1450 : 970));
+}
+function homerOverlay(state: Season, clip: Clip) {
+  overlay(state);
+  select('#overlay').insertAdjacentHTML(
+    'beforeend',
+    '<div class="batData"><strong>' +
+      current(clip.season).batter.name +
+      '</strong>' +
+      hitStats(clip) +
+      '</div>',
+  );
 }
 function contact() {
   const { batting } = current(s);
@@ -223,6 +271,7 @@ function contact() {
     ? limit(1 - Math.max(0, aimError - 0.16) / (f.power ? 0.62 : 1.04))
     : limit(Math.max(Math.abs(f.aim.x), Math.abs(f.aim.y)));
   replay = structuredClone(s);
+  document.body.classList.remove('delivering');
   const input = { strike, swing, aim, timing, kind: f.kind, speed, powerSwing: f.power };
   const code = previewPitch(s, input);
   if (fair(code)) {
@@ -230,12 +279,14 @@ function contact() {
     f.hit = 0;
     f.grounder = code === 'GO' || code === 'DP';
     f.direction = limit(0.82 * pull + 0.56 * (Math.random() - 0.5), -0.98, 0.98);
-    if (!batting) swingAt = elapsed - 80;
+    swingAt = elapsed - 142;
     pendingInput = input;
-    fx('bat');
-    play = new LivePlay(s, code, f.direction);
+    play = new LivePlay(s, code, f.direction, contactPoint(f.target));
+    clip = new Clip(replay, play.trajectory, f.kind, speed, { ...f.target });
+    clip.record(play);
+    fx(play.ground ? 'tap' : 'bat');
     phase = 'field';
-    f.departure = undefined;
+    f.departure = play.ball;
     return;
   }
   const r = pitch(s, input);
@@ -257,7 +308,7 @@ function contact() {
             ? 'ジャスト！'
             : ''
       : '';
-  if (!batting && (hit || r.code === 'miss' || (r.code === 'K' && strike))) swingAt = elapsed - 65;
+
   if (hit) {
     f.hit = 0;
     f.homer = r.code === 'HR';
@@ -269,23 +320,37 @@ function contact() {
           ? 1.8
           : -1.8
         : limit(0.82 * pull + 0.56 * (Math.random() - 0.5), -0.98, 0.98);
-    fx('bat');
+    swingAt = elapsed - 142;
+    const flight = longBall(
+      f.homer ? 'HR' : 'foul',
+      f.direction,
+      batting ? (timing + aim) / 2 : 0.67,
+      contactPoint(f.target),
+    );
+    clip = new Clip(replay, flight, f.kind, speed, { ...f.target }, f.homer);
+    clip.label = r.label;
+    lastClip = clip;
+    fx(f.homer ? 'bat' : 'tap');
   } else fx('catch');
-  if (r.runs) fx('crowd');
+  if (r.runs && !f.homer) fx('crowd');
   const info = [
     f.kind + '　' + speed + ' km/h',
     bad,
     r.halfOver && !r.over ? 'チェンジ' : '',
   ].filter(Boolean);
-  report(
-    r.label + (r.runs ? '　+' + r.runs + '点' : ''),
-    info.join('　'),
-    r.halfOver ? 2050 : 1450,
-  );
+  if (!f.homer)
+    report(
+      r.label + (r.runs ? '　+' + r.runs + '点' : ''),
+      info.join('　'),
+      r.halfOver ? 2050 : 1450,
+    );
   phase = 'replay';
   if (swingAt !== Infinity) swingAt -= elapsed;
   elapsed = 0;
-  overlay(s);
+  if (f.homer && clip) {
+    document.body.classList.add('longBall');
+    homerOverlay(replay, clip);
+  } else overlay(s);
   label();
   persist();
 }
@@ -301,6 +366,8 @@ function enterDrill(id: number) {
     : [null, null, null];
   replay = practice;
   play = new LivePlay(practice, d.code, d.direction);
+  clip = new Clip(practice, play.trajectory, 'ストレート', 145, center(), false, true);
+  clip.record(play);
   phase = 'field';
   feedback.className = '';
   startHud(play, id, practice);
@@ -313,6 +380,10 @@ function endDrill() {
 }
 function settlePlay(p: LivePlay) {
   const outcome = p.result();
+  if (clip) {
+    clip.label = outcome.label;
+    lastClip = clip;
+  }
   if (drill >= 0) {
     const ok =
       drill === 0
@@ -349,7 +420,17 @@ function settlePlay(p: LivePlay) {
     return;
   }
   const r = finishPlay(s, pendingInput!, outcome);
-  if (r.runs || outcome.hitBases) fx('crowd');
+  if (r.runs || outcome.outs > 1) fx('cheer');
+  else if (outcome.hitBases) fx('crowd');
+  if (field.moving && field.threeD && clip) {
+    document.body.classList.add('closeup');
+    select('#overlay').innerHTML =
+      '<div class="batData"><strong><em>REPLAY</em>' +
+      current(clip.season).batter.name +
+      '</strong>' +
+      hitStats(clip) +
+      '</div>';
+  }
   const sub = [f.kind + '　' + speed + ' km/h', r.halfOver && !r.over ? 'チェンジ' : '']
     .filter(Boolean)
     .join('　');
@@ -369,13 +450,27 @@ function stepPlay(p: LivePlay, dt: number) {
     dir('Right', 'D') - dir('Left', 'A'),
     dir('Down', 'S') - dir('Up', 'W'),
   );
+  clip!.record(p);
+  if (p.stage === 'chase' && p.ball.y < 0.12 && p.elapsed - lastBounce > 0.26) {
+    const rebound = p.trajectory.at(p.elapsed + 0.09);
+    if (rebound.y > p.ball.y + 0.025) {
+      lastBounce = p.elapsed;
+      fx('bounce');
+    }
+  }
+  const skidding = p.runners.some((r) => slideProgress(r) > 0.16);
+  if (skidding && !sliding) fx('slide');
+  sliding = skidding;
   if (atPlate) {
     f.hit = p.elapsed;
     f.departure = p.ball;
     if (p.elapsed < followThrough) return;
     startHud(p, -1, s);
   }
-  if (prev !== p.stage) fx(p.stage === 'throw' ? 'throw' : 'catch');
+  if (prev !== p.stage) {
+    if (p.stage === 'throw') fx('throw');
+    else if (prev === 'throw' || prev === 'chase') fx('catch');
+  }
   updateHud(p);
   if (p.done) settlePlay(p);
 }
@@ -383,29 +478,40 @@ const keys = new Set<string>();
 let now = performance.now(),
   clock = 0;
 function tick(time: number) {
-  const dt = Math.min(65, time - now);
+  // A slow device must not skip an input window. Replays are read-only
+  // and can use the full elapsed time even when a tracking shot is expensive.
+  const dt = Math.max(0, Math.min(reel ? 180 : 65, time - now));
   now = time;
   requestAnimationFrame(tick);
   if (modal.open || document.hidden) return;
+  if (reel) {
+    reel.tick(dt / 1000);
+    return;
+  }
   elapsed += dt;
   clock += dt;
   if (feedbackDuration > 0 && (feedbackDuration -= dt) <= 0) feedback.className = '';
   const batting = current(replay ?? s).batting;
-  if (phase === 'ready' || (phase === 'live' && batting && swingAt === Infinity)) {
+  if (!field.tour && (phase === 'ready' || (phase === 'live' && batting && swingAt === Infinity))) {
     const dir = (key: string) => Number(keys.has('Arrow' + key));
     f.aim.x = limit(f.aim.x + (dir('Right') - dir('Left')) * dt * 0.0035, -1.43, 1.43);
     f.aim.y = limit(f.aim.y + (dir('Down') - dir('Up')) * dt * 0.0035, -1.43, 1.43);
   }
   if (phase === 'gauge') needle.style.left = meter() * 100 + '%';
   if (phase === 'live') {
-    f.wind = limit((elapsed / windup) * 0.7);
+    const release = elapsed - windup;
+    f.wind =
+      release < 0
+        ? (releaseTime * elapsed) / windup
+        : releaseTime + (1 - releaseTime) * limit(release / 490);
+    f.ready = smooth((release + 90) / (travel * 0.76));
+    if (!batting && elapsed >= swingAt && elapsed - dt < swingAt) fx('swing');
     if (elapsed >= windup) {
       if (f.flight < 0) fx('throw');
-      f.flight = limit((elapsed - windup) / travel);
+      f.flight = limit(release / (travel + 65));
     }
     if (elapsed >= windup + travel + 65) contact();
-  }
-  if (phase === 'field' && play) stepPlay(play, dt / 1000);
+  } else if (phase === 'field' && play) stepPlay(play, dt / 1000);
   if (phase === 'settled' && elapsed > 1050) {
     if (drill >= 0) endDrill();
     else {
@@ -415,19 +521,51 @@ function tick(time: number) {
     }
   }
   if (phase === 'replay') {
-    if (f.hit >= 0) f.hit = elapsed / (f.homer ? 1050 : 650);
-    if (elapsed > (f.homer && f.hit >= 0 ? 1220 : 710)) {
+    if (clip) {
+      const duration = f.homer ? 2380 : 780;
+      f.hit = limit(elapsed / duration);
+      f.departure = clip.flight.at(f.hit * clip.end);
+      if (f.homer && !homerCall && elapsed > duration * 0.76) {
+        homerCall = true;
+        homerOverlay(s, clip);
+        const runs = 1 + clip.season.game.bases.filter(Boolean).length;
+        fx('cheer');
+        report('HOME RUN', current(clip.season).batter.name + '　+' + runs + '点', 1680);
+        feedback.classList.add('homer');
+      }
+    } else {
+      f.ready = 1 - smooth(elapsed / 530);
+      if (elapsed > 115) f.flight = -1;
+    }
+    if (elapsed > (f.homer ? 3270 : clip ? 840 : 710)) {
       clearFrame();
       refresh();
       if (s.game.over) panel('result', save, kind);
     }
   }
-  f.swing = limit((elapsed - swingAt) / 220);
+  const swingTime = elapsed - swingAt;
+  const anticipation = phase === 'live' ? limit(windup + travel + 65 - swingAt, 46, 246) : 142;
+  f.swing =
+    swingTime < anticipation
+      ? 0.5 * limit(swingTime / anticipation)
+      : 0.5 + 0.5 * limit((swingTime - anticipation) / 315);
+  if (clip && field.moving && field.threeD) {
+    if (phase === 'settled' && drill < 0 && clip.frames.length) {
+      const cut = Math.max(clip.catchAt, clip.lastAction);
+      field.film(clip.shot(Math.min(clip.end, cut - 0.54 + 0.00065 * elapsed), '放送席', true));
+      return;
+    }
+    if (phase === 'replay' && f.homer && elapsed > 145) {
+      field.film(clip.shot(f.hit * clip.end));
+      return;
+    }
+  }
   field.draw(
     replay ?? s,
     f,
     clock / 1000,
     drill >= 0 || (play && play.elapsed >= followThrough) ? play : undefined,
+    clip,
   );
 }
 function inspect(subject: Tour['subject']) {
@@ -464,6 +602,17 @@ function exitCamera() {
   refresh();
 }
 function show(name: string) {
+  if (reel && name !== 'sound') {
+    if (reel.control(name)) return;
+    leaveReel();
+    if (name === 'leaveReel' || name === 'play') return;
+  }
+  if (phase === 'ready' && name === 'reel' && field.threeD) {
+    feedback.className = '';
+    keys.clear();
+    reel = new Replay(field, lastClip, fx);
+    return;
+  }
   if (phase === 'ready' && name === 'tour') {
     inspect('stadium');
     return;
@@ -486,6 +635,7 @@ function show(name: string) {
   }
   if (name === 'sound' || name === 'audio') {
     save.audio = !save.audio;
+    if (!save.audio) muteSound();
     fx('click');
     header(save.audio, hasEpisode());
     persist();
@@ -530,6 +680,13 @@ function show(name: string) {
       return;
     }
     modal.close();
+    return;
+  }
+  if (name === 'fixedCamera') {
+    field.moving = !field.moving;
+    save.fixedCamera = !field.moving;
+    persist();
+    panel('settings', save, kind);
     return;
   }
   if (name === 'slow' || name === 'assist') {
@@ -589,6 +746,7 @@ function show(name: string) {
     case 'restart':
       save.season = s = createSeason();
       save.history = [];
+      lastClip = undefined;
       f.power = false;
       kind = pitches[0];
       clearFrame();
@@ -628,6 +786,14 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (e) => {
   if (modal.open || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (reel) {
+    if (e.code === 'Escape') leaveReel();
+    else if (e.code === 'Space' && !e.repeat) {
+      e.preventDefault();
+      reel.control('toggleReel');
+    }
+    return;
+  }
   if (field.tour) {
     if (e.code === 'Escape') exitCamera();
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight')
@@ -675,6 +841,7 @@ window.addEventListener('blur', () => keys.clear());
 const canvas = select<HTMLCanvasElement>('canvas');
 let lastX = 0;
 function move(e: PointerEvent) {
+  if (reel) return;
   if (field.tour) {
     if (e.buttons) field.tour.angle -= (e.clientX - lastX) * 0.009;
     lastX = e.clientX;

@@ -1,4 +1,7 @@
 import {
+  Clapperboard,
+  Pause,
+  RotateCcw,
   Gamepad2,
   Users,
   BookOpen,
@@ -22,6 +25,9 @@ import {
   LockKeyhole,
 } from 'lucide';
 const icons = {
+  Clapperboard,
+  Pause,
+  RotateCcw,
   Gamepad2,
   Users,
   BookOpen,

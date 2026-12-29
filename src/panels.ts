@@ -8,6 +8,7 @@ export interface Save {
   audio: boolean;
   assist: boolean;
   slow: boolean;
+  fixedCamera?: boolean;
 }
 export const modal = select<HTMLDialogElement>('dialog');
 export function page(title: string, content: string) {
@@ -158,6 +159,7 @@ export function panel(name: string, save: Save, kind: string) {
         '設定',
         row('audio', '効果音', save.audio ? 'オン' : 'オフ', save.audio) +
           row('assist', '着弾点ガイド', save.assist ? '表示' : '非表示', save.assist) +
+          row('fixedCamera', '試合カメラ', save.fixedCamera ? '固定' : '中継', !save.fixedCamera) +
           row('slow', '投球・守備・走塁の速さ', save.slow ? 'ゆっくり' : '標準', save.slow) +
           '<p>進行はこのブラウザに自動保存されます。</p>' +
           row('reset', 'シーズンをやり直す'),
@@ -230,6 +232,7 @@ export function panel(name: string, save: Save, kind: string) {
  <h4>守備</h4><p>打球を追う野手に水色の円が付きます。矢印キー・WASDで動かすか、行きたい場所をタップ。黄色い円で打球に追いつくと自動で捕球します。送球先は画面下のボタンか数字キーで指定します。1は一塁、2は二塁、3は三塁、4は本塁です。捕球前に送球を予約でき、送球中に次の送球先を選べます。操作が遅れると味方がフォローします。</p>
  <h4>走塁</h4><p>打者は一塁へ自動でスタート。画面下のボタンか Tab で走者を切り替え、D でさらに一つ進塁、S で次の塁に停止、A で最後に踏んだ塁へ戻ります。押し出される走者は帰塁できません。フライは捕球後に出発するタッチアップを予約できます。</p>
  <h4>練習</h4><p>打席画面の「守備・走塁練習」で、内野ゴロ、外野フライ、併殺、長打、タッチアップを繰り返し練習できます。設定の「ゆっくり」は守備・走塁にも反映されます。</p>
+ <h4>リプレイ</h4><p>3D表示では打席画面の「リプレイ」で、直近の手動プレイの打球や練習を別角度から再生できます。下のバーで場面を移動し、速度と視点を選べます。記録はページを閉じるか再読み込みするまで残ります。見本映像は試合成績に影響しません。</p>
  <h4>球場カメラ</h4><p>3D表示では日付の横のカメラボタンから、球場・打者・投手を眺められます。左右にドラッグして回転、＋と−で拡大・縮小します。</p>
  <h4>試合進行</h4><p>スコアを押すと打席記録が開きます。オート進行で途中を飛ばすこともできます。設定から球速を遅くできます。</p>`,
       );
