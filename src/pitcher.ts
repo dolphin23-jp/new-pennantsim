@@ -145,7 +145,7 @@ const mitt = [
   '....###.....',
 ];
 
-// Team id order follows data/clubs.ts. Each palette runs from specular
+// Club id order follows data/clubs.ts. Each palette runs from specular
 // reflection to the deepest fold. Helmet letters need more pixels than caps.
 // prettier-ignore
 export const uniforms = [
@@ -178,6 +178,36 @@ export const uniforms = [
     colors: [0xffef9a, 0xffd441, 0xdc9c0b, 0x8f5914, 0x603123],
     cap: ['WWW', '.W.', '.W.', '.W.', '.W.'],
     helmet: ['11111', '11111', '01110', '01110', '01110', '01110'],
+  },
+  { // A
+    colors: [0x97d6ff, 0x499ce2, 0x1764a7, 0x0a305c, 0x081e42],
+    cap: ['.W.', 'W.W', 'WWW', 'W.W', 'W.W'],
+    helmet: ['01110', '11011', '11011', '11111', '11011', '11011'],
+  },
+  { // C
+    colors: [0xff96b3, 0xf34f7f, 0xbb204b, 0x661032, 0x410c23],
+    cap: ['.WW', 'W..', 'W..', 'W..', '.WW'],
+    helmet: ['01111', '11000', '11000', '11000', '11000', '01111'],
+  },
+  { // M
+    colors: [0xffc9e7, 0xec8dca, 0xad518d, 0x602955, 0x391639],
+    cap: ['W.W', 'WWW', 'WWW', 'W.W', 'W.W'],
+    helmet: ['10001', '11011', '11111', '10101', '10001', '10001'],
+  },
+  { // G
+    colors: [0x8ef8b5, 0x40c775, 0x17854b, 0x0a4629, 0x082d24],
+    cap: ['.WW', 'W..', 'W.W', 'W.W', '.WW'],
+    helmet: ['01111', '11000', '11000', '11011', '11001', '01110'],
+  },
+  { // W
+    colors: [0x94faff, 0x2bd4ed, 0x0089aa, 0x004060, 0x0e2943],
+    cap: ['W.W', 'W.W', 'WWW', 'WWW', 'W.W'],
+    helmet: ['10001', '10001', '10101', '11111', '11011', '10001'],
+  },
+  { // R
+    colors: [0xb4bdff, 0x778aea, 0x3e52ab, 0x20275d, 0x131639],
+    cap: ['WW.', 'W.W', 'WW.', 'W.W', 'W.W'],
+    helmet: ['11110', '11001', '11001', '11110', '11011', '11001'],
   },
 ];
 

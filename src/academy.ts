@@ -80,6 +80,12 @@ const names = [
   '松田 真,中里 望,大原 奏,榊原 宏,荒井 仁,富田 航,佐々木 大地,牧田 新,花田 昌吾,滝口 大',
   '坂井 勇,谷口 大和,橋本 将,北村 剛,山岸 光太,小宮 颯太,岩田 剛志,西山 優平,島崎 修,岸本 碧',
   '本田 翔,長谷 謙,神山 正幸,片岡 翼,武田 直,中田 林太郎,葛西 純,西岡 涼,柏木 新也,石井 聡',
+  '藤原 勇人,六甲 晴,瀬戸 祥太,藤川 和,有馬 俊,宮川 光一,植村 陸,森岡 隆,住吉 充,兵頭 直',
+  '宮島 武志,高橋 直紀,三原 京,大塚 創,吉川 聡,西尾 祐介,寺田 翼,尾道 亮,小林 侑太,福田 堅',
+  '辻 雅也,新田 衛,藤岡 芳樹,富永 巧,浅井 洋輔,中島 健,久我 悠,寺町 瞬,桂 誠,水谷 勝',
+  '佐藤 翔太,奥山 譲,菅原 隆之,泉田 廉,熊谷 碧,石川 俊太,遠藤 力,斎藤 徹,片平 智,半田 隼',
+  '市原 祐,松戸 和真,古谷 勇,浦田 颯人,長谷川 拓,村田 亮介,杉本 一,館山 潤,安田 健太,加藤 宏',
+  '星野 慶,新座 旭,吉村 裕太,関口 晃,北原 聖,吉井 翔,長瀬 京介,宮原 勇樹,安井 隼人,越野 蓮太',
 ];
 const bats = [
   [62, 54, 58],
@@ -111,13 +117,14 @@ const clearStats = () => ({
 /** Also upgrades in-progress 140-game saves. Append only, preserving identities,
  * pitcher indices, baserunners, live counts and training already in the save. */
 export function prepareClubs(s: Season, year: number, legacy = false) {
-  if (s.schedule.length !== 140 && !legacy) return;
+  if (s.schedule.length < 140 && !legacy) return;
   for (const t of s.teams) {
     const bench = (t.reserves ??= []);
-    const namesForTeam = names[t.id].split(',');
+    const clubId = t.clubId ?? t.id;
+    const namesForTeam = names[clubId].split(',');
     for (let i = bench.length; i < bats.length; i++) {
       const [contact, power, speed] = bats[i];
-      const offset = ((5 * i + 3 * t.id) % 9) - 4;
+      const offset = ((5 * i + 3 * clubId) % 9) - 4;
       bench.push({
         ...clearStats(),
         name: namesForTeam[i],
@@ -132,7 +139,7 @@ export function prepareClubs(s: Season, year: number, legacy = false) {
     }
     for (let i = t.pitchers.length - 3; i < arms.length; i++) {
       const [velocity, control] = arms[i];
-      const offset = ((3 * i + 2 * t.id) % 5) - 2;
+      const offset = ((3 * i + 2 * clubId) % 5) - 2;
       t.pitchers.push({
         ...clearStats(),
         name: namesForTeam[4 + i],
@@ -200,7 +207,7 @@ function restore(t: Team) {
  * Bench players rest; a Monday off adds recovery to both groups. */
 export function conditionDay(s: Season): string[] {
   const events: string[] = [];
-  if (!s.game.over || s.schedule.length !== 140) return events;
+  if (!s.game.over || s.schedule.length < 140) return events;
   const travel = s.schedule[s.day][0].date.endsWith('(日)') ? 13 : 0;
   const last = s.day === s.schedule.length - 1;
   for (const t of s.teams) {
@@ -232,32 +239,39 @@ export function conditionDay(s: Season): string[] {
       announce(p.name + ' が負傷、全治' + p.injury + '試合');
     }
 
-    // First restore the owner's preferred nine. Rebuild temporary assignments
-    // with injuries taking priority, so overlapping injuries cannot strand a club.
-    const resting = restore(t);
-    if (last) continue;
-    const lineup = t.batters
-      .map((p, i) => ({ p, i }))
-      .sort(
-        (a, b) => (b.p.injury ?? 0) - (a.p.injury ?? 0) || (b.p.fatigue ?? 0) - (a.p.fatigue ?? 0),
-      );
-    const candidates = bench.filter((p) => !p.injury);
-    for (const { p, i } of lineup) {
-      if (!p.injury && p.fatigue! < (resting.has(p.number) ? 35 : 76)) continue;
-      // Prefer a familiar position unless another healthy player has a clear edge.
-      const fit = (b: Player) =>
-        overall(b) + (p.position === b.position ? 10 : 0) - (b.fatigue ?? 0) * 0.4;
-      candidates.sort((a, b) => fit(b) - fit(a));
-      const sub = candidates.shift();
-      if (!sub) break;
-      const cover = (t.cover ??= {});
-      cover[sub.number] = p.number;
-      exchange(t, i, bench.indexOf(sub));
-      if (!resting.has(p.number))
-        announce((p.injury ? '代役' : '休養') + '　' + p.name + ' → ' + sub.name);
-    }
+    if (last) restore(t);
+    else selectLineup(t, announce);
   }
   return events;
+}
+
+/** Rebuild the lineup for the next regular or postseason game. */
+export function selectLineup(t: Team, announce: (msg: string) => void = () => {}) {
+  const bench = t.reserves;
+  if (!bench?.length) return;
+  // First restore the owner's preferred nine. Rebuild temporary assignments
+  // with injuries taking priority, so overlapping injuries cannot strand a club.
+  const resting = restore(t);
+  const lineup = t.batters
+    .map((p, i) => ({ p, i }))
+    .sort(
+      (a, b) => (b.p.injury ?? 0) - (a.p.injury ?? 0) || (b.p.fatigue ?? 0) - (a.p.fatigue ?? 0),
+    );
+  const candidates = bench.filter((p) => !p.injury);
+  for (const { p, i } of lineup) {
+    if (!p.injury && p.fatigue! < (resting.has(p.number) ? 35 : 76)) continue;
+    // Prefer a familiar position unless another healthy player has a clear edge.
+    const fit = (b: Player) =>
+      overall(b) + (p.position === b.position ? 10 : 0) - (b.fatigue ?? 0) * 0.4;
+    candidates.sort((a, b) => fit(b) - fit(a));
+    const sub = candidates.shift();
+    if (!sub) break;
+    const cover = (t.cover ??= {});
+    cover[sub.number] = p.number;
+    exchange(t, i, bench.indexOf(sub));
+    if (!resting.has(p.number))
+      announce((p.injury ? '代役' : '休養') + '　' + p.name + ' → ' + sub.name);
+  }
 }
 
 /** New object with no remaining season totals, injuries, fatigue or pitching decisions. */

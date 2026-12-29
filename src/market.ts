@@ -1,3 +1,4 @@
+import { leagueTable } from './pennant';
 import { grow, isPitcher, overall, prepareClubs, salary } from './academy';
 import { allPlayers as roster, payroll } from './ledger';
 import { standings, type Player, type Season, type Team } from './engine';
@@ -205,7 +206,9 @@ function nextPick(m: Market) {
 // Recent standings affect CPU clubs' renewals and veteran recruitment, but a
 // last-place team can rebuild from its earlier picks on a smaller payroll.
 function cap(m: Market, team: number) {
-  return team === 0 ? 30000 + m.funds : 55500 + 1400 * m.order.indexOf(team);
+  return team === 0
+    ? 30000 + m.funds
+    : 55500 + Math.round((7000 * m.order.indexOf(team)) / (m.order.length - 1));
 }
 
 function best(m: Market, t: Team) {
@@ -257,12 +260,15 @@ export function openMarket(s: Season, year: number, funds: number): Market {
   const teams = structuredClone(s.teams);
   // Legacy ten-game saves need full rosters in the first 140-game year too.
   prepareClubs({ ...s, teams }, year, true);
+  const other = leagueTable(s, 1);
+  const order =
+    teams.length === 12
+      ? leagueTable(s, 0).flatMap((t, i) => (year % 2 ? [other[i], t] : [t, other[i]]))
+      : standings(s);
   const m: Market = {
     year,
     teams,
-    order: standings(s)
-      .map((t) => t.id)
-      .reverse(),
+    order: order.map((t) => t.id).reverse(),
     draft: [],
     fa: [],
     moves: [],
@@ -296,10 +302,11 @@ export function openMarket(s: Season, year: number, funds: number): Market {
       if (t.id !== 0) m.fa.push(out);
     }
   }
-  for (let i = 0; i < 20; i++)
+  for (let i = 0; i < teams.length * 2 + 8; i++)
     m.draft.push(create('draft', i % 2 ? '投手' : positions[(i >> 1) % positions.length]));
   m.draft.sort((a, b) => retention(b) - retention(a));
-  for (let i = 0; i < 12; i++) m.fa.push(create('fa', i % 2 ? '投手' : positions[random(0, 8)]));
+  for (let i = 0; i < teams.length * 2; i++)
+    m.fa.push(create('fa', i % 2 ? '投手' : positions[random(0, 8)]));
   advance(m);
   return m;
 }

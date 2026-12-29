@@ -1,14 +1,14 @@
 import { title, button, mark, format, money } from './widgets';
 import { icon } from './art';
 import { type Team, type Season, started } from './engine';
-import { type Office, sponsors, tickets, estimate, progress } from './office';
-import { type GameReport, reports, finished } from './pennant';
+import { readyForMarket, type Office, sponsors, tickets, estimate, progress } from './office';
+import { interleagueTable, type GameReport, reports, finished } from './pennant';
 import { allPlayers, board, awards, payroll, pitcherEra, batterAverage, innings } from './ledger';
 import { salary } from './academy';
 
-function leagueLeaders(s: Season, index: number) {
+function leagueLeaders(s: Season, index: number, league?: number) {
   const spec = awards[index],
-    data = board(s, index);
+    data = board(s, index, league);
   let rank = 1;
   const lineup = data
     .slice(0, 12)
@@ -55,13 +55,13 @@ function leagueLeaders(s: Season, index: number) {
  ${lineup ? '<div class="scrollTable"><table><thead><tr>' + ['順位', '選手', ...(spec.arm ? ['防御率', '勝', '敗', '奪三振', 'S', 'H', '回'] : ['打率', '本', '打点', '盗塁', '安打', '四球', '打席'])].map((label) => '<th class="' + (spec.metric.startsWith(label) || (label === '勝' && index === 5) || (label === 'S' && index === 7) ? 'up' : '') + '">' + label + '</th>').join('') + '</tr></thead><tbody>' + lineup + '</tbody></table></div>' : '<p>該当する選手はまだいません。</p>'}
  </section>`;
 }
-function rankTrend(history: GameReport[]) {
+function rankTrend(history: GameReport[], city: string) {
   const w = 700,
     y = (n: number) => 10 + (n - 1) * 20;
   const x = (i: number) => (w * i) / Math.max(1, history.length - 1);
   const last = history.at(-1)!;
   const points = history.map(({ rank }, i) => x(i) + ',' + y(rank)).join(' ');
-  return `<section class="paper graph">${title('ChartNoAxesCombined', '横浜の順位推移')}
+  return `<section class="paper graph">${title('ChartNoAxesCombined', city + 'の順位推移')}
  <div><aside>${[1, 2, 3, 4, 5, 6].map((i) => '<small>' + i + '位</small>').join('')}</aside>
  <svg viewBox="-5 0 710 120" preserveAspectRatio="none" role="img" aria-label="最高${Math.min(...history.map((r) => r.rank))}位、現在${last.rank}位">
  <defs><linearGradient id="underRank" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3585ff" stop-opacity=".25"/><stop offset="1" stop-color="#3585ff" stop-opacity=".02"/></linearGradient></defs>
@@ -71,10 +71,11 @@ function rankTrend(history: GameReport[]) {
  <circle cx="${x(history.length - 1)}" cy="${y(last.rank)}" r="4" fill="#084faf"/>
  </svg></div><footer>第${history[0].day + 1}戦<span>第${last.day + 1}戦</span></footer></section>`;
 }
-function headToHead(s: Season) {
+function headToHead(s: Season, league?: number) {
   return `<section class="paper opponents">${title('Flag', '対戦成績')}
  ${s.teams
    .slice(1)
+   .filter((t) => t.league === league)
    .map((t) => {
      const games = s.schedule
        .map((d) => d[0])
@@ -103,12 +104,15 @@ function headToHead(s: Season) {
    })
    .join('')}</section>`;
 }
-export function stats(s: Season, index: number) {
+export function stats(s: Season, index: number, league?: number) {
   const history = reports(s);
   return (
     (history.length
-      ? '<div class="reportGrid">' + rankTrend(history) + headToHead(s) + '</div>'
-      : '') + leagueLeaders(s, index)
+      ? '<div class="reportGrid">' +
+        rankTrend(history, s.teams[0].city) +
+        headToHead(s, league === 2 ? 1 - s.teams[0].league! : league) +
+        '</div>'
+      : '') + (league === 2 ? '' : leagueLeaders(s, index, league))
   );
 }
 export function objective(o: Office, t: Team, i: number) {
@@ -166,7 +170,7 @@ export function operations(s: Season, o: Office) {
      ? `<section class="paper">${title('Handshake', 'スポンサー契約')}
  <p>${o.partner === undefined ? (locked ? '今季の契約受付は終了しました。' : '第10戦の開始前までに1社を選べます。目標を達成すると最終戦の後に報酬が入ります。') : finished(s) ? '今季の契約報酬　' + money(o.reward ?? 0) : '今季の契約が確定しました。達成報酬はシーズン終了時に入ります。'}</p>
  <div class="policyTiles">${sponsors.map((v, i) => button('partner-' + i, '<b>' + v.name + (o.partner === i ? '　契約中' : '') + '</b>' + objective(o, t, i), o.partner === i ? 'chosen' : '', locked || o.partner !== undefined)).join('')}</div></section>
- <section class="paper">${title('Wallet', '契約更改の見通し', finished(s) ? 'market' : 'roster', finished(s) ? 'オフシーズン' : '選手一覧')}
+ <section class="paper">${title('Wallet', '契約更改の見通し', readyForMarket(o, s) ? 'market' : 'roster', readyForMarket(o, s) ? 'オフシーズン' : '選手一覧')}
  <div class="sums"><div><small>今季の年俸</small><b>${money(payroll(t))}</b></div><div><small>来季の予想年俸</small><b>${money(next)}</b></div><div><small>球団の負担見込</small><b>${money(Math.max(0, next - 30000))}</b></div></div>
  <p>全員と契約を更新した場合の試算です。親会社は年俸を3億円まで補助します。資金が足りない場合はオフに契約を終了する選手が出ます。</p></section>`
      : ''
@@ -183,12 +187,27 @@ export function headlines(s: Season, o: Office) {
     ? lead.name + 'が離脱中　復帰まで' + lead.injury + '試合'
     : last?.notices?.at(-1);
   const early = s.day < 10 && o.partner === undefined;
+  const exchange = s.schedule[s.day][0].interleague || s.schedule[s.day - 1]?.[0].interleague;
+  const table = exchange ? interleagueTable(s) : [];
+  const rank = table.findIndex((team) => team.id === 0);
+  const il = table[rank];
+  const report = il
+    ? s.schedule[s.day][0].interleague
+      ? '交流戦　' +
+        (il.wins + il.losses + il.draws
+          ? rank + 1 + '位　' + il.wins + '勝 ' + il.losses + '敗 ' + il.draws + '分'
+          : '全18試合が開幕')
+      : '交流戦優勝　' + table[0].name
+    : undefined;
   const msg =
+    report ??
     news ??
     (early
       ? 'スポンサー契約は第10戦の開始前まで'
       : finished(s)
-        ? 'オフシーズンの契約更改と戦力補強へ'
+        ? readyForMarket(o, s)
+          ? 'オフシーズンの契約更改と戦力補強へ'
+          : 'クライマックスシリーズ・日本シリーズへ'
         : o.partner !== undefined
           ? sponsors[o.partner].name +
             '　' +
@@ -197,20 +216,24 @@ export function headlines(s: Season, o: Office) {
             ' / ' +
             format(sponsors[o.partner].goal) +
             sponsors[o.partner].unit
-          : '横浜の順位推移と対戦成績を確認');
+          : t.city + 'の順位推移と対戦成績を確認');
   return (
     '<section class="paper news">' +
     button(
-      news
-        ? 'roster'
-        : early
-          ? 'front'
-          : finished(s)
-            ? 'market'
-            : o.partner !== undefined
-              ? 'front'
-              : 'records',
-      icon(news ? 'HeartPulse' : 'Handshake', 19) +
+      report
+        ? 'exchange'
+        : news
+          ? 'roster'
+          : early
+            ? 'front'
+            : finished(s)
+              ? readyForMarket(o, s)
+                ? 'market'
+                : 'playoffs'
+              : o.partner !== undefined
+                ? 'front'
+                : 'records',
+      icon(report ? 'Trophy' : news ? 'HeartPulse' : 'Handshake', 19) +
         '<b>球団レポート</b><span>' +
         msg +
         '</span>' +

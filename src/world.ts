@@ -1,7 +1,8 @@
+import { uniformId } from './data/clubs';
 import * as T from 'three';
 import { Athlete, pitchRelease } from './players3d';
 import { Stadium } from './stadium3d';
-import { current, type Season } from './engine';
+import { current, type Season, type Team } from './engine';
 import { stations, positions, bases, type XZ } from './live';
 import type { Frame } from './field';
 
@@ -130,7 +131,7 @@ export class World {
     }
   }
   private actor(
-    team: number,
+    team: Team,
     jersey: number,
     role: ConstructorParameters<typeof Athlete>[2],
     pos: XZ,
@@ -143,11 +144,15 @@ export class World {
     height?: number,
     aimX?: number,
   ) {
-    const key = team + '-' + jersey + '-' + role;
+    const club = uniformId(team);
+    const player =
+      team.batters.find((p) => p.number === jersey) ??
+      team.pitchers.find((p) => p.number === jersey);
+    const key = club + '-' + jersey + '-' + role + '-' + player?.name;
     this.used.add(key);
     let pair = this.actors.get(key);
     if (!pair) {
-      const model = new Athlete(team, jersey, role);
+      const model = new Athlete(club, player ?? jersey, role);
       model.traverse((p) => {
         if ((p as T.Mesh).isMesh) {
           p.castShadow = true;
@@ -248,7 +253,7 @@ export class World {
     if (running) {
       const k = Math.min(1, (shot.t - 0.5) / 4.6);
       this.actor(
-        off.id,
+        off,
         batter.number,
         'runner',
         { x: k * 19.4, z: -k * 19.4 },
@@ -258,7 +263,7 @@ export class World {
       );
     } else if (!live)
       this.actor(
-        off.id,
+        off,
         batter.number,
         'batter',
         { x: -0.97, z: 0 },
@@ -277,7 +282,7 @@ export class World {
         if (tour || shot) {
           const jersey = def.batters.find((b) => b.position === '捕手')!.number;
           this.actor(
-            def.id,
+            def,
             jersey,
             'catcher',
             stations[1],
@@ -311,7 +316,7 @@ export class World {
         : (pose?.angle ?? Math.atan2(-p.x, -p.z));
       const y = i === 0 ? Math.max(0, 0.25 * (1 - Math.hypot(p.x, p.z + 18.44) / 2.75)) : 0;
       const model = this.actor(
-        def.id,
+        def,
         n,
         i === 0 && !live ? 'pitcher' : i === 1 ? 'catcher' : 'fielder',
         p,
@@ -332,7 +337,7 @@ export class World {
     if (live) {
       for (const r of live.runners) {
         this.actor(
-          off.id,
+          off,
           r.jersey!,
           'runner',
           r,
@@ -347,7 +352,7 @@ export class World {
       s.game.bases.forEach((jersey, i) => {
         if (jersey)
           this.actor(
-            off.id,
+            off,
             jersey,
             'runner',
             bases[i + 1],
@@ -435,6 +440,8 @@ export class World {
         focus.x,
         focus.z,
         s.day,
+        away.code,
+        home.code,
         s.game.top,
         s.game.log.length,
         s.game.pitches,

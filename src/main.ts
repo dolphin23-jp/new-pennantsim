@@ -32,8 +32,11 @@ import type { Tour } from './world';
 import { icon } from './art';
 import { View } from './view';
 import { Desk } from './desk';
-import { newPennant, finished } from './pennant';
-import { openOffice, completeGame, offseason } from './office';
+import { newLeague, finished } from './pennant';
+import { finishPostGame, simulatePost } from './postseason';
+import { button } from './widgets';
+import { makeLeagueTeams } from './data/clubs';
+import { openOffice, completeGame, offseason, readyForMarket, expandLeague } from './office';
 import { type Screen, header, deck, select, actionLabel, overlay, pitches } from './hud';
 import { page, panel, modal, story, type Save } from './panels';
 import { episodes } from './story';
@@ -78,7 +81,8 @@ function load(): Save {
     toast('保存データを読み込めませんでした');
   }
   return {
-    season: newPennant(),
+    picking: true,
+    season: newLeague(),
     office: openOffice(),
     history: [],
     audio: true,
@@ -88,10 +92,13 @@ function load(): Save {
 }
 const save = load();
 let s = save.season;
+// The regular season stays frozen while the desk or broadcast works on
+// the live postseason game. Persist only the canonical save.
+const activeSave = (): Save => (s === save.season ? save : { ...save, season: s });
 const desk = new Desk();
 let screen: Screen = 'home';
 function persist() {
-  completeGame(save.office, s);
+  completeGame(save.office, save.season);
   try {
     localStorage.setItem(KEY, JSON.stringify(save));
   } catch {
@@ -167,7 +174,7 @@ function refresh() {
   document.body.classList.toggle('in-office', screen !== 'play');
   header(save.audio, screen);
   if (screen !== 'play') {
-    desk.draw(save, screen);
+    desk.draw(activeSave(), screen);
     return;
   }
   field ??= new View(canvas);
@@ -251,7 +258,7 @@ function launch() {
 function action() {
   if (play || phase === 'replay') return;
   if (s.game.over) {
-    panel('result', save, kind);
+    panel('result', activeSave(), kind);
     return;
   }
   if (phase === 'ready') {
@@ -552,7 +559,7 @@ function tick(time: number) {
     else {
       clearFrame();
       refresh();
-      if (s.game.over) panel('result', save, kind);
+      if (s.game.over) panel('result', activeSave(), kind);
     }
   }
   if (phase === 'replay') {
@@ -575,7 +582,7 @@ function tick(time: number) {
     if (elapsed > (f.homer ? 3270 : clip ? 840 : 710)) {
       clearFrame();
       refresh();
-      if (s.game.over) panel('result', save, kind);
+      if (s.game.over) panel('result', activeSave(), kind);
     }
   }
   const swingTime = elapsed - swingAt;
@@ -642,13 +649,28 @@ function goTo(id: Screen) {
   feedback.className = '';
   clearFrame();
   desk.reset();
+  if (save.picking) id = 'choose';
+  if (id === 'choose') desk.choice = save.season.teams[0].clubId ?? 0;
+  const gameView = id === 'bench' || id === 'play';
+  const post = save.office.post;
+  if (s.postseason) {
+    if (s.game.over) finishPostGame(post!);
+    if (id === 'home' || (s.game.over && gameView)) id = 'playoffs';
+  }
+  s = save.season;
   if (s.game.over) {
     completeGame(save.office, s);
     if (!finished(s)) nextGame(s);
-    else if (id === 'bench' || id === 'play') id = 'home';
+    else if (id === 'bench' || id === 'play') {
+      const live = post?.live;
+      const match = live?.schedule[0][0];
+      if (live && match && (!match.home || !match.away)) s = live;
+      else id = post ? 'playoffs' : 'home';
+    }
   }
+  if (id === 'playoffs' && !save.office.post) id = 'home';
   if (id === 'market') {
-    if (!finished(s)) id = 'home';
+    if (!readyForMarket(save.office, s)) id = save.office.post ? 'playoffs' : 'home';
     else save.office.plan ??= openMarket(s, save.office.year, save.office.funds);
   }
   screen = id;
@@ -701,7 +723,7 @@ function show(name: string) {
     fx('click');
     header(save.audio, screen);
     persist();
-    if (name === 'audio') panel('settings', save, kind);
+    if (name === 'audio') panel('settings', activeSave(), kind);
     return;
   }
   if (name === 'act') {
@@ -750,32 +772,50 @@ function show(name: string) {
     save.fixedCamera = !save.fixedCamera;
     if (field) field.moving = !save.fixedCamera;
     persist();
-    panel('settings', save, kind);
+    panel('settings', activeSave(), kind);
     return;
   }
   if (name === 'slow' || name === 'assist' || name === 'manualDefense') {
     save[name] = !save[name];
     persist();
-    panel('settings', save, kind);
+    panel('settings', activeSave(), kind);
     return;
   }
   if (name === 'help' || name === 'settings' || name === 'log') {
-    panel(name, save, kind);
+    panel(name, activeSave(), kind);
     return;
   }
-  if (phase !== 'ready' && name !== 'reset' && name !== 'restart') {
+  if (phase !== 'ready') {
     toast('一球の判定後に操作できます');
     return;
   }
   if (
-    ['home', 'front', 'roster', 'calendar', 'records', 'bench', 'play', 'market'].includes(name)
+    [
+      'home',
+      'front',
+      'roster',
+      'calendar',
+      'records',
+      'bench',
+      'play',
+      'market',
+      'choose',
+      'playoffs',
+    ].includes(name)
   ) {
-    const finalReview = finished(s) && name === 'home' && (screen === 'play' || screen === 'bench');
+    const finalReview =
+      !s.postseason && finished(s) && name === 'home' && (screen === 'play' || screen === 'bench');
     goTo(name as Screen);
     if (finalReview) desk.handle('year-review', save);
     return;
   }
-  if (screen !== 'play' && desk.handle(name, save)) {
+  if (name === 'exchange') {
+    goTo('records');
+    desk.league = 2;
+    refresh();
+    return;
+  }
+  if (screen !== 'play' && desk.handle(name, activeSave())) {
     if (!modal.open || name.startsWith('skip-')) refresh();
     else persist();
     return;
@@ -837,7 +877,7 @@ function show(name: string) {
       if (!manage(s, a as Tactic, b === undefined ? undefined : +b)) return;
       modal.close();
       refresh();
-      if (s.game.over) panel('result', save, kind);
+      if (s.game.over) panel('result', activeSave(), kind);
       return;
     case 'read':
       story(save, +a);
@@ -852,13 +892,38 @@ function show(name: string) {
       story(save, +a);
       return;
     }
+    case 'post': {
+      if (
+        !save.office.post ||
+        screen !== 'playoffs' ||
+        !['game', 'stage', 'owner', 'all'].includes(a)
+      )
+        return;
+      simulatePost(save.office.post, a as 'game' | 'stage' | 'owner' | 'all');
+      goTo('playoffs');
+      return;
+    }
+    case 'startClub':
+      if (screen !== 'choose') return;
+      if (!save.picking) {
+        const club = makeLeagueTeams()[desk.choice];
+        page(
+          '新しいペナントを始める',
+          `<p>${club.name}のオーナーとして2026年から始めます。現在の${s.teams[0].name}のセーブと歴代記録は消えます。</p>${button('close', '球団選択に戻る', 'row')}${button('join', '記録を消して始める', 'primary full')}`,
+        );
+        return;
+      }
+    // Fresh saves need no overwrite confirmation.
+    case 'join':
     case 'continue':
-    case 'restart':
       if (cmd === 'continue') {
-        if (!finished(s)) return;
-        save.season = s = offseason(save.office, s);
+        if (!readyForMarket(save.office, s)) return;
+        const next = offseason(save.office, s);
+        save.season = s = expandLeague(next, save.office.year);
       } else {
-        save.season = s = newPennant();
+        if (screen !== 'choose') return;
+        save.season = s = newLeague(desk.choice);
+        save.picking = false;
         save.office = openOffice();
       }
       save.history = [];
@@ -874,13 +939,13 @@ function show(name: string) {
       refresh();
       if (r.over) {
         feedback.className = '';
-        panel('result', save, kind);
+        panel('result', activeSave(), kind);
       } else if (screen === 'play')
         report(a === 'half' ? 'チェンジ' : r.label, s.game.log.at(-1) ?? '', 1900);
       return;
     }
     default:
-      panel(name, save, kind);
+      panel(name, activeSave(), kind);
   }
 }
 document.addEventListener('click', (event) => {
@@ -990,4 +1055,11 @@ modal.addEventListener('click', (e) => {
   )
     show('close');
 });
-goTo('home');
+if (save.office.post?.live?.game.over) finishPostGame(save.office.post);
+goTo(
+  save.picking
+    ? 'choose'
+    : save.office.post && save.office.post.champion === undefined
+      ? 'playoffs'
+      : 'home',
+);

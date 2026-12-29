@@ -1,3 +1,4 @@
+import { uniformId } from './data/clubs';
 import { drawBatter } from './batter';
 import { drawPitcher, drawFielder, drawRunner } from './pitcher';
 import { current, type Season, type PitchKind } from './engine';
@@ -229,8 +230,8 @@ export class Field {
       z = this.zone;
     if (!w || !h) return;
     const { batting, batter, home, away } = current(s);
-    const def = (s.game.top ? home : away).id,
-      off = (s.game.top ? away : home).id;
+    const def = uniformId(s.game.top ? home : away),
+      off = uniformId(s.game.top ? away : home);
     c.drawImage(this.bg, 0, 0, w, h);
     // The center-field scoreboard updates alongside the broadcast overlay.
     const span = Math.max(w, h * 1.5);
@@ -241,11 +242,22 @@ export class Field {
     c.fillRect(-183, 358, 366, 48);
     c.font = 'bold 17px monospace';
     c.textAlign = 'center';
+    const first = Math.max(0, s.game.lines[0].length - 9);
+    if (first) {
+      c.fillRect(-129, 335, 192, 23);
+      c.fillStyle = '#fffbd1';
+      for (let i = 0; i < 9; i++) c.fillText(String(first + i + 1), -118 + 20 * i, 353);
+    }
     for (const side of [0, 1]) {
       const y = 376 + side * 25;
+      const club = side ? home : away;
+      c.fillStyle = club.color;
+      c.fillRect(-182, y - 14, 5, 16);
       c.fillStyle = '#fffbd1';
-      c.fillText((side ? home : away).code, -159, y);
-      s.game.lines[side].forEach((run, i) => c.fillText(String(run), -118 + 20 * i, y));
+      c.fillText(club.code, -159, y);
+      s.game.lines[side]
+        .slice(first)
+        .forEach((run, i) => c.fillText(String(run), -118 + 20 * i, y));
       c.fillStyle = '#ffce54';
       c.fillText(String(s.game.runs[side]), 107, y);
       c.fillText(String(s.game.hits[side]), 138, y);

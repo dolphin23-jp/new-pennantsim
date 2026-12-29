@@ -32,10 +32,10 @@ export const ratingChip = (p: Player) =>
   '">' +
   overall(p) +
   '</span>';
-const profile = (p: Player) =>
+const profile = (p: Player, t: Team) =>
   button(
     'person-' + p.number,
-    portrait(true, isPitcher(p), p.number) +
+    portrait(true, isPitcher(p), p.number, t.clubId ?? t.id) +
       '<span>' +
       p.name +
       '<small>#' +
@@ -107,7 +107,7 @@ export function bars(p: Player) {
 }
 const unit = (n: number, bonus: number) =>
   bonus ? '<b class="up">' + Math.min(99, n + bonus) + '</b>' : n;
-function detail(p: Player, o: Office, lock: boolean) {
+function detail(p: Player, o: Office, lock: boolean, t: Team) {
   const pro = p.pro!;
   const past = o.books.flatMap((b) =>
     (b.roster ?? [])
@@ -129,7 +129,7 @@ function detail(p: Player, o: Office, lock: boolean) {
   );
   page(
     '選手名鑑',
-    `<div class="chapter">${portrait(true, isPitcher(p), p.number)}<div><small>#${p.number}　${p.position}　${pro.age}歳</small><h3>${p.name}</h3>年俸　${money(pro.salary)}</div></div>
+    `<div class="chapter">${portrait(true, isPitcher(p), p.number, t.clubId ?? t.id)}<div><small>#${p.number}　${p.position}　${pro.age}歳</small><h3>${p.name}</h3>年俸　${money(pro.salary)}</div></div>
  <h4>総合 ${overall(p)}　潜在力 ${pro.ceiling}　${p.injury ? '全治あと' + p.injury + '試合' : '体力 ' + (100 - (p.fatigue ?? 0))}</h4>${bars(p)}
  <p>${o.year}年　${line(p)}</p>
  <h4>育成方針</h4>
@@ -139,7 +139,7 @@ function detail(p: Player, o: Office, lock: boolean) {
    )
    .join('')}</div>
  <p>${lock ? '今季の育成は終了しました。' : '次の年に向けて伸ばしたい能力を指定します。年齢と出場機会に応じて成長し、ベテランは重点練習で衰えを抑えられます。'}</p>
- ${past.length ? '<h4>横浜での年度別成績</h4>' + past.join('') : ''}`,
+ ${past.length ? '<h4>' + t.city + 'での年度別成績</h4>' + past.join('') : ''}`,
   );
 }
 function batting(s: Season, selected: number) {
@@ -157,7 +157,7 @@ function batting(s: Season, selected: number) {
  ${list
    .map(
      (p, i) => `<tr class="${selected === i ? 'ourClub' : ''} ${i === 9 ? 'divider' : ''}">
- <td>${i < 9 ? i + 1 : '控'}</td><td>${profile(p)}</td><td>${button('swap-' + i, i === selected ? '選択中' : '入替', 'smallBtn', locked || !!p.injury || (i >= 9 && selected >= 9 && i !== selected))}</td>
+ <td>${i < 9 ? i + 1 : '控'}</td><td>${profile(p, t)}</td><td>${button('swap-' + i, i === selected ? '選択中' : '入替', 'smallBtn', locked || !!p.injury || (i >= 9 && selected >= 9 && i !== selected))}</td>
  <td>${p.position}${t.cover?.[p.number] ? '<small class="subText">代役</small>' : ''}</td><td>${energy(p)}</td><td>${ratingChip(p)}</td><td>${unit(p.contact, s.buffs.contact)}</td><td>${unit(p.power, s.buffs.power)}</td><td>${p.speed}</td><td>${avg(p)}</td><td>${p.hr}</td><td>${p.rbi}</td><td>${p.sb ?? 0}</td></tr>`,
    )
    .join('')}</tbody></table></div>
@@ -181,7 +181,7 @@ function pitching(s: Season, selected: number) {
      (
        p,
        i,
-     ) => `<tr class="${i === selected || (selected < 0 && i === t.starter) ? 'ourClub' : ''} ${i === 6 ? 'divider' : ''}"><td>${i < 6 ? '先発 ' + (i + 1) : i === 7 ? 'セットアップ' : pitchingRole(t, i)}</td><td>${profile(p)}</td>
+     ) => `<tr class="${i === selected || (selected < 0 && i === t.starter) ? 'ourClub' : ''} ${i === 6 ? 'divider' : ''}"><td>${i < 6 ? '先発 ' + (i + 1) : i === 7 ? 'セットアップ' : pitchingRole(t, i)}</td><td>${profile(p, t)}</td>
  <td><div class="pitchOptions">${button('moveArm-' + i, selected === i ? '選択中' : '入替', 'smallBtn', lock)}${i === t.starter ? '<b>' + (s.game.over ? '登板済' : lock ? '登板中' : '予告先発') + '</b>' : i < 6 ? button('arm-' + i, '先発に', 'smallBtn', lock) : ''}</div></td><td>${energy(p)}</td><td>${ratingChip(p)}</td><td>${p.velocity}</td><td>${unit(p.control, s.buffs.control)}</td><td>${era(p)}</td><td>${innings(p.outs)}</td><td>${p.wins ?? 0}</td><td>${p.losses ?? 0}</td><td>${p.holds ?? 0}</td><td>${p.saves ?? 0}</td><td>${p.k}</td></tr>`,
    )
    .join('')}</tbody></table></div>
@@ -196,7 +196,7 @@ function development(s: Season) {
    .map(
      (
        p,
-     ) => `<article><div>${profile(p)}<div>${p.position}<small>年俸 ${money(p.pro!.salary)}</small></div></div>
+     ) => `<article><div>${profile(p, t)}<div>${p.position}<small>年俸 ${money(p.pro!.salary)}</small></div></div>
  <div class="potential">総合 ${ratingChip(p)}<i><b style="width:${p.pro!.ceiling}%"></b><b style="width:${overall(p)}%"></b></i>潜在 ${p.pro!.ceiling}</div>
  <div class="focusButtons">${training(p)
    .map((f) =>
@@ -238,7 +238,7 @@ export class Personnel {
         this.arm = -1;
         return true;
       case 'person':
-        if (p) detail(p, save.office, s.game.over);
+        if (p) detail(p, save.office, s.game.over, t);
         return true;
       case 'train':
       case 'focus':

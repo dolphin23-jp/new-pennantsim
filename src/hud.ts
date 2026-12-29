@@ -13,23 +13,34 @@ export const pitches = [
 ] as const;
 
 export type Screen =
-  'home' | 'front' | 'roster' | 'calendar' | 'records' | 'bench' | 'play' | 'market';
+  | 'choose'
+  | 'playoffs'
+  | 'home'
+  | 'front'
+  | 'roster'
+  | 'calendar'
+  | 'records'
+  | 'bench'
+  | 'play'
+  | 'market';
 export function header(music: boolean, screen: Screen) {
   const nav = (id: Screen, title: string, key: Parameters<typeof icon>[0]) =>
     btn(id, icon(key, 19) + title, screen === id ? 'active' : '');
   select('nav').innerHTML =
-    screen === 'play' || screen === 'bench'
-      ? nav('home', 'ペナント', 'LayoutDashboard') +
-        nav('bench', '監督采配', 'ClipboardList') +
-        nav('play', 'プレイ', 'Gamepad2') +
-        btn('log', icon('ListOrdered', 18) + '試合記録')
-      : nav('home', 'ペナント', 'LayoutDashboard') +
-        nav('front', '球団経営', 'Building2') +
-        (screen === 'market'
-          ? nav('market', 'オフシーズン', 'Handshake')
-          : nav('roster', '選手・編成', 'Users')) +
-        nav('calendar', '日程・結果', 'CalendarDays') +
-        nav('records', '成績', 'Trophy');
+    screen === 'choose'
+      ? '<strong class="chooseLabel">球団選択</strong>'
+      : screen === 'play' || screen === 'bench'
+        ? nav('home', 'ペナント', 'LayoutDashboard') +
+          nav('bench', '監督采配', 'ClipboardList') +
+          nav('play', 'プレイ', 'Gamepad2') +
+          btn('log', icon('ListOrdered', 18) + '試合記録')
+        : nav('home', 'ペナント', 'LayoutDashboard') +
+          nav('front', '球団経営', 'Building2') +
+          (screen === 'market'
+            ? nav('market', 'オフシーズン', 'Handshake')
+            : nav('roster', '選手・編成', 'Users')) +
+          nav('calendar', '日程・結果', 'CalendarDays') +
+          nav('records', '成績', 'Trophy');
   select('#tools').innerHTML = [
     ['sound', music ? '音を消す' : '音を出す', icon(music ? 'Volume2' : 'VolumeX', 22)],
     ['help', '遊び方', icon('CircleHelp', 22)],
@@ -82,11 +93,21 @@ export const stadiums = [
   '札幌パーク',
   '名古屋球場',
   '福岡スタジアム',
+  '神戸ハーバー球場',
+  '広島リバーパーク',
+  '京都みやこ球場',
+  '仙台スタジアム',
+  '千葉マリンパーク',
+  '埼玉ドーム',
 ];
+export function gameLabel(s: Season) {
+  const f = s.schedule[s.day][0];
+  return f.round ? f.round + '　' : f.interleague ? '交流戦　' : '';
+}
 export function overlay(s: Season) {
   const { away, home, batting } = current(s);
   const g = s.game;
-  const stadium = stadiums[home.id];
+  const stadium = stadiums[home.clubId ?? home.id];
   select('#overlay').innerHTML = `
  <button class="score" data-action="log" aria-label="スコアと試合記録">
  <div class="inning"><span>${g.over ? '終了' : g.inning + '回' + (g.top ? '表' : '裏')}</span>
@@ -94,7 +115,7 @@ export function overlay(s: Season) {
  </div>
  <div class="clubs">${scoreRow(away, g.runs[0], g.top)}${scoreRow(home, g.runs[1], !g.top)}</div>
  <div class="counts">${count('B', g.balls)}${count('S', g.strikes)}${count('O', g.outs)}</div></button>
- <div class="location"><button class="orbit" data-action="tour" aria-label="球場カメラ" title="球場カメラ">${icon('Camera', 19)}</button>${icon('Sun', 18)}<span>${s.schedule[s.day][0].date}</span><span>${stadium}</span></div>
+ <div class="location"><button class="orbit" data-action="tour" aria-label="球場カメラ" title="球場カメラ">${icon('Camera', 19)}</button>${icon('Sun', 18)}<span>${gameLabel(s) || s.schedule[s.day][0].date}</span><span>${stadium}</span></div>
  <div class="simMenu"><button class="sim highlights" data-action="reel">${icon('Clapperboard', 18)}リプレイ</button><button class="sim training" data-action="practice">${icon('Crosshair', 18)}守備・走塁練習</button>
  <button class="sim" data-action="${g.over ? 'result' : 'auto'}">${icon(g.over ? 'Trophy' : 'FastForward', 19)}${g.over ? '試合結果' : 'オート進行'}${icon('ChevronDown', 16)}</button></div>
  <div class="helpHint">${icon(batting ? 'MousePointer2' : 'Crosshair', 16)}${batting ? 'カーソル移動' : 'コース指定'}<kbd>← ↑ ↓ →</kbd></div>`;
@@ -138,7 +159,7 @@ export function deck(s: Season, power: boolean, kind: string) {
     const p = isBatter ? batter : pitcher;
     const team = isBatter ? offense : defense;
     return `<section class="player ${isBatter ? 'hitter' : 'thrower'}" style="--club:${team.color}">
-   ${portrait(team.id === 0, !isBatter, p.number, team.id)}
+   ${portrait(team.id === 0, !isBatter, p.number, team.clubId ?? team.id)}
    <div class="playerInfo"><div class="tag"><span>${isBatter ? '打者' : '投手'}</span>${isBatter ? order + '番　' + batter.position : relieving ? '救援' : '先発'}<em>#${p.number}</em></div>
    <div class="name">${p.name}</div>
    <div class="stats">${isBatter ? batterStats : pitcherStats}</div></div></section>`;

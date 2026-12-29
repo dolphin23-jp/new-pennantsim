@@ -1,3 +1,5 @@
+import type { Player } from './engine';
+import { clubBranding } from './data/clubs';
 import * as T from 'three';
 
 type Role = 'catcher' | 'batter' | 'pitcher' | 'fielder' | 'runner';
@@ -11,27 +13,92 @@ const ink = 0x101931,
   white = 0xf7faff,
   skin = 0xffb681,
   hair = 0x231a25;
-const kit = [0x094be9, 0xe51938, 0xf76613, 0x7435d6, 0x008379, 0xffae0d];
-const shade = [0x0a2676, 0x861127, 0x962c04, 0x362060, 0x003634, 0xa15c0c];
-const names: Record<number, string> = {
-  7: 'AOI',
-  6: 'KAZAMA',
-  9: 'ASAKURA',
-  25: 'KUROSE',
-  5: 'MORISHITA',
-  3: 'MINAMI',
-  44: 'TOYAMA',
-  2: 'MIZUNO',
-  4: 'KAMIYA',
-  11: 'HIMURO',
-  21: 'KUBO',
-  15: 'MIURA',
+// The original six kits used separate shades for stadium lighting.
+const kit = [
+  0x094be9,
+  0xe51938,
+  0xf76613,
+  0x7435d6,
+  0x008379,
+  0xffae0d,
+  ...clubBranding.slice(6).map(({ color }) => parseInt(color.slice(1), 16)),
+];
+const shade = [
+  0x0a2676, 0x861127, 0x962c04, 0x362060, 0x003634, 0xa15c0c, 0x0a305c, 0x661032, 0x602955,
+  0x0a4629, 0x004060, 0x20275d,
+];
+// Nameplates follow the player through transfers and jersey changes.
+// prettier-ignore
+const surnames: Record<string, string> = {
+  安達: 'ADACHI', 相田: 'AIDA', 相原: 'AIHARA', 相沢: 'AIZAWA', 赤木: 'AKAGI',
+  赤松: 'AKAMATSU', 明石: 'AKASHI', 安芸: 'AKI', 秋津: 'AKITSU', 秋山: 'AKIYAMA',
+  天城: 'AMAGI', 天野: 'AMANO', 安藤: 'ANDO', 安西: 'ANZAI', 青葉: 'AOBA',
+  蒼井: 'AOI', 青野: 'AONO', 荒井: 'ARAI', 新井: 'ARAI', 荒川: 'ARAKAWA',
+  有馬: 'ARIMA', 浅井: 'ASAI', 朝霞: 'ASAKA', 朝倉: 'ASAKURA', 東: 'AZUMA',
+  堂島: 'DOJIMA', 堂本: 'DOMOTO', 海老原: 'EBIHARA', 遠藤: 'ENDO', 江藤: 'ETO',
+  藤井: 'FUJII', 藤川: 'FUJIKAWA', 藤森: 'FUJIMORI', 藤本: 'FUJIMOTO', 藤村: 'FUJIMURA',
+  藤岡: 'FUJIOKA', 藤崎: 'FUJISAKI', 藤原: 'FUJIWARA', 深谷: 'FUKAYA', 福田: 'FUKUDA',
+  福島: 'FUKUSHIMA', 古沢: 'FURUSAWA', 古谷: 'FURUYA', 後藤: 'GOTO', 浜田: 'HAMADA',
+  花田: 'HANADA', 半田: 'HANDA', 長谷: 'HASE', 長谷川: 'HASEGAWA', 橋本: 'HASHIMOTO',
+  畠山: 'HATAKEYAMA', 早川: 'HAYAKAWA', 早坂: 'HAYASAKA', 樋口: 'HIGUCHI', 氷室: 'HIMURO',
+  日野: 'HINO', 平井: 'HIRAI', 平泉: 'HIRAIZUMI', 平山: 'HIRAYAMA', 広崎: 'HIROSAKI',
+  本田: 'HONDA', 星川: 'HOSHIKAWA', 星野: 'HOSHINO', 兵頭: 'HYODO', 市原: 'ICHIHARA',
+  一ノ瀬: 'ICHINOSE', 井田: 'IDA', 井口: 'IGUCHI', 伊原: 'IHARA', 飯島: 'IIJIMA',
+  池田: 'IKEDA', 今出: 'IMADE', 今井: 'IMAI', 今村: 'IMAMURA', 稲葉: 'INABA',
+  稲垣: 'INAGAKI', 石原: 'ISHIHARA', 石井: 'ISHII', 石川: 'ISHIKAWA', 石崎: 'ISHIZAKI',
+  伊東: 'ITO', 伊藤: 'ITO', 岩田: 'IWATA', 岩槻: 'IWATSUKI', 泉: 'IZUMI',
+  泉田: 'IZUMIDA', 甲斐: 'KAI', 梶原: 'KAJIWARA', 鎌田: 'KAMATA', 神谷: 'KAMIYA',
+  神山: 'KAMIYAMA', 鴨川: 'KAMOGAWA', 神田: 'KANDA', 金田: 'KANEDA', 神崎: 'KANZAKI',
+  葛西: 'KASAI', 柏木: 'KASHIWAGI', 片平: 'KATAHIRA', 片岡: 'KATAOKA', 片瀬: 'KATASE',
+  片山: 'KATAYAMA', 加藤: 'KATO', 桂: 'KATSURA', 川口: 'KAWAGUCHI', 川村: 'KAWAMURA',
+  川崎: 'KAWASAKI', 風間: 'KAZAMA', 木場: 'KIBA', 木戸: 'KIDO', 木下: 'KINOSHITA',
+  桐山: 'KIRIYAMA', 岸本: 'KISHIMOTO', 北原: 'KITAHARA', 北島: 'KITAJIMA', 北村: 'KITAMURA',
+  北山: 'KITAYAMA', 小早川: 'KOBAYAKAWA', 小林: 'KOBAYASHI', 小松: 'KOMATSU', 小宮: 'KOMIYA',
+  小森: 'KOMORI', 河本: 'KOMOTO', 越野: 'KOSHINO', 久保: 'KUBO', 工藤: 'KUDO',
+  久我: 'KUGA', 九条: 'KUJO', 熊谷: 'KUMAGAI', 黒田: 'KURODA', 黒川: 'KUROKAWA',
+  黒瀬: 'KUROSE', 桑田: 'KUWATA', 前川: 'MAEKAWA', 牧田: 'MAKITA', 真鍋: 'MANABE',
+  丸山: 'MARUYAMA', 益田: 'MASUDA', 松田: 'MATSUDA', 松戸: 'MATSUDO', 松岡: 'MATSUOKA',
+  三原: 'MIHARA', 三上: 'MIKAMI', 南: 'MINAMI', 湊: 'MINATO', 三沢: 'MISAWA',
+  三浦: 'MIURA', 宮川: 'MIYAGAWA', 宮原: 'MIYAHARA', 宮島: 'MIYAJIMA', 宮本: 'MIYAMOTO',
+  宮坂: 'MIYASAKA', 水野: 'MIZUNO', 水島: 'MIZUSHIMA', 水谷: 'MIZUTANI', 望月: 'MOCHIZUKI',
+  森本: 'MORIMOTO', 森野: 'MORINO', 森信: 'MORINOBU', 森岡: 'MORIOKA', 森下: 'MORISHITA',
+  森田: 'MORITA', 向井: 'MUKAI', 村井: 'MURAI', 村上: 'MURAKAMI', 村田: 'MURATA',
+  武蔵: 'MUSASHI', 長岡: 'NAGAOKA', 長瀬: 'NAGASE', 長島: 'NAGASHIMA', 中島: 'NAKAJIMA',
+  中西: 'NAKANISHI', 中田: 'NAKATA', 中山: 'NAKAYAMA', 中里: 'NAKAZATO', 成田: 'NARITA',
+  鳴海: 'NARUMI', 夏目: 'NATSUME', 根本: 'NEMOTO', 新座: 'NIIZA', 西川: 'NISHIKAWA',
+  西野: 'NISHINO', 西尾: 'NISHIO', 西岡: 'NISHIOKA', 西山: 'NISHIYAMA', 西沢: 'NISHIZAWA',
+  新田: 'NITTA', 丹羽: 'NIWA', 野上: 'NOGAMI', 大林: 'OBAYASHI', 小田: 'ODA',
+  大原: 'OHARA', 大石: 'OISHI', 岡崎: 'OKAZAKI', 大熊: 'OKUMA', 奥村: 'OKUMURA',
+  奥山: 'OKUYAMA', 小野寺: 'ONODERA', 尾道: 'ONOMICHI', 大崎: 'OSAKI', 大沢: 'OSAWA',
+  太田: 'OTA', 大塚: 'OTSUKA', 大浦: 'OURA', 尾崎: 'OZAKI', 六甲: 'ROKKO',
+  斎藤: 'SAITO', 坂井: 'SAKAI', 酒井: 'SAKAI', 榊原: 'SAKAKIBARA', 坂本: 'SAKAMOTO',
+  佐倉: 'SAKURA', 桜庭: 'SAKURABA', 真田: 'SANADA', 三条: 'SANJO', 笹川: 'SASAGAWA',
+  佐々木: 'SASAKI', 佐藤: 'SATO', 沢村: 'SAWAMURA', 瀬川: 'SEGAWA', 関口: 'SEKIGUCHI',
+  世良: 'SERA', 瀬戸: 'SETO', 柴田: 'SHIBATA', 島崎: 'SHIMAZAKI', 篠田: 'SHINODA',
+  潮見: 'SHIOMI', 塩谷: 'SHIOTANI', 白井: 'SHIRAI', 白石: 'SHIRAISHI', 白川: 'SHIRAKAWA',
+  庄司: 'SHOJI', 菅原: 'SUGAWARA', 杉本: 'SUGIMOTO', 須磨: 'SUMA', 住吉: 'SUMIYOSHI',
+  鈴木: 'SUZUKI', 橘: 'TACHIBANA', 立花: 'TACHIBANA', 多田: 'TADA', 田島: 'TAJIMA',
+  高橋: 'TAKAHASHI', 高倉: 'TAKAKURA', 高峰: 'TAKAMINE', 高宮: 'TAKAMIYA', 高梨: 'TAKANASHI',
+  鷹野: 'TAKANO', 高島: 'TAKASHIMA', 高柳: 'TAKAYANAGI', 武田: 'TAKEDA', 竹田: 'TAKEDA',
+  滝川: 'TAKIGAWA', 滝口: 'TAKIGUCHI', 滝沢: 'TAKIZAWA', 谷口: 'TANIGUCHI', 立石: 'TATEISHI',
+  館山: 'TATEYAMA', 辰巳: 'TATSUMI', 寺田: 'TERADA', 寺町: 'TERAMACHI', 寺本: 'TERAMOTO',
+  鳥羽: 'TOBA', 富永: 'TOMINAGA', 富田: 'TOMITA', 遠山: 'TOYAMA', 辻: 'TSUJI',
+  辻本: 'TSUJIMOTO', 塚本: 'TSUKAMOTO', 月岡: 'TSUKIOKA', 築山: 'TSUKIYAMA', 鶴田: 'TSURUTA',
+  内田: 'UCHIDA', 内山: 'UCHIYAMA', 上田: 'UEDA', 植木: 'UEKI', 植村: 'UEMURA',
+  海野: 'UMINO', 浦田: 'URATA', 内海: 'UTSUMI', 渡部: 'WATANABE', 渡辺: 'WATANABE',
+  八木: 'YAGI', 矢島: 'YAJIMA', 山岸: 'YAMAGISHI', 山本: 'YAMAMOTO', 八坂: 'YASAKA',
+  安田: 'YASUDA', 安井: 'YASUI', 横田: 'YOKOTA', 米田: 'YONEDA', 吉井: 'YOSHII',
+  吉川: 'YOSHIKAWA', 吉村: 'YOSHIMURA', 吉野: 'YOSHINO', 吉沢: 'YOSHIZAWA', 雪村: 'YUKIMURA',
 };
-const clubs = ['SKY', 'FAL', 'BRV', 'NBS', 'LNR', 'THD'];
+export function shirtName(fullName: string) {
+  const surname = fullName.split(' ')[0];
+  return surnames[surname] ?? surname;
+}
+const clubs = clubBranding.map(({ code }) => code);
 
 // The shirt wraps around the top half of this atlas. Leave a white
 // swatch for the other surfaces, which use per-vertex colours.
-function lettering(team: number, jersey: number) {
+function lettering(team: number, jersey: number, name: string) {
   const cvs = document.createElement('canvas');
   cvs.width = 512;
   cvs.height = 256;
@@ -54,8 +121,6 @@ function lettering(team: number, jersey: number) {
   c.restore();
   c.font = '900 28px sans-serif';
   c.fillText('' + jersey, 90, 101);
-  const name =
-    team === 0 ? names[jersey] || 'SKY' : team === 1 && jersey === 18 ? 'KANZAKI' : clubs[team];
   c.font = '900 18px sans-serif';
   const step = Math.min(17, 110 / name.length);
   for (let i = 0; i < name.length; i++) {
@@ -696,11 +761,17 @@ export class Athlete extends T.Group {
   private readonly cadence: number;
   constructor(
     teamId: number,
-    jersey: number,
+    player: Player | number,
     private role: Role,
-    atlas = lettering(teamId, jersey),
+    atlas?: T.CanvasTexture,
   ) {
     super();
+    const jersey = typeof player === 'number' ? player : player.number;
+    atlas ??= lettering(
+      teamId,
+      jersey,
+      typeof player === 'number' ? clubs[teamId] : shirtName(player.name),
+    );
     const b = new KitBuilder(role === 'fielder' || role === 'runner'),
       o = role === 'runner' || role === 'batter';
     this.body = body(b, teamId, o, role === 'catcher');

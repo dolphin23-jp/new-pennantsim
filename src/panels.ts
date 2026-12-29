@@ -1,9 +1,11 @@
-import { current, standings, type Season } from './engine';
+import { current, type Season } from './engine';
 import { icon, portrait } from './art';
 import type { Office } from './office';
 import { episodes } from './story';
-import { pitches, select } from './hud';
+import { pitches, gameLabel, select } from './hud';
+import { leagueTable } from './pennant';
 export interface Save {
+  picking?: boolean;
   season: Season;
   office: Office;
   manualDefense?: boolean;
@@ -43,14 +45,15 @@ function cta(action: string, text: string) {
 export function lines(s: Season) {
   const { away, home } = current(s),
     g = s.game;
+  const innings = Math.max(9, ...g.lines.map((x) => x.length));
   const runs = (i: number) =>
     Array.from(
-      { length: 9 },
+      { length: innings },
       (_, j) => '<td>' + (g.lines[i][j] ?? (g.over && i === 1 ? 'X' : '–')) + '</td>',
     ).join('');
   return (
     '<table class="lines"><thead><tr><th>球団</th>' +
-    Array.from({ length: 9 }, (_, i) => '<th>' + (i + 1) + '</th>').join('') +
+    Array.from({ length: innings }, (_, i) => '<th>' + (i + 1) + '</th>').join('') +
     '<th>計</th><th>安</th></tr></thead><tbody>' +
     [away, home]
       .map(
@@ -89,7 +92,7 @@ export function story(save: Save, id?: number) {
     : scene.choices.map(([text], i) => row('pick-' + index + '-' + i, text)).join('');
   page(
     '球団だより',
-    `<div class="chapter">${portrait(scene.team === 0, scene.pitcher, scene.jersey, scene.team)}
+    `<div class="chapter">${portrait(scene.team === 0, scene.pitcher, scene.jersey, save.season.teams[scene.team].clubId ?? scene.team)}
     <div><small>${save.office.year}年　第${index + 1}号</small><h3>${scene.title}</h3>${scene.actor}</div></div>
     <p class="dialogue">${scene.body}</p>
     ${response}
@@ -103,12 +106,17 @@ export function result(save: Save) {
     g = s.game,
     { home, away } = current(s);
   const margin = (g.runs[0] - g.runs[1]) * (away.id === 0 ? 1 : -1);
-  const rank = standings(s).findIndex((t) => t.id === 0) + 1;
+  if (s.postseason)
+    return page(
+      gameLabel(s) + '試合終了',
+      `<div class="final"><h3>${margin > 0 ? '勝利！' : margin === 0 ? '引き分け' : '敗戦'}</h3>${away.city}　${g.runs.join(' − ')}　${home.city}</div><div class="scrollTable">${lines(s)}</div>${row('log', '試合記録')}${cta('playoffs', 'ポストシーズンに戻る')}`,
+    );
+  const rank = leagueTable(s).findIndex((t) => t.id === 0) + 1;
   const last = s.day === s.schedule.length - 1;
   const decision = s.schedule[s.day][0].pitching;
   const t = s.teams[0];
   page(
-    '第' + (s.day + 1) + '戦　試合終了',
+    gameLabel(s) + '第' + (s.day + 1) + '戦　試合終了',
     `<div class="final"><h3>${margin > 0 ? '勝利！' : margin === 0 ? '引き分け' : '敗戦'}</h3>${away.city}　${g.runs[0]} − ${g.runs[1]}　${home.city}</div>
  ${lines(s)}
  ${decision?.win ? '<p class="pitchingNotes">勝　' + decision.win + '　敗　' + decision.loss + (decision.save ? '　S　' + decision.save : '') + '</p>' : ''}
@@ -148,15 +156,7 @@ export function panel(name: string, save: Save, kind: string) {
           row('fixedCamera', '試合カメラ', save.fixedCamera ? '固定' : '中継', !save.fixedCamera) +
           row('slow', '投球・守備・走塁の速さ', save.slow ? 'ゆっくり' : '標準', save.slow) +
           '<p>進行はこのブラウザに自動保存されます。</p>' +
-          row('reset', 'すべての記録を消す', '最初からやり直す'),
-      );
-      break;
-    case 'reset':
-      page(
-        'すべての記録を消しますか？',
-        '<p>現在の試合、選手成績、球団資金、設備への投資、球団だより、過去の全シーズンの記録を完全に削除し、初年度の開幕戦に戻ります。この操作は取り消せません。</p>' +
-          row('close', 'キャンセル') +
-          row('restart', '記録を消してやり直す'),
+          row('choose', '球団選択', '新しく始める'),
       );
       break;
     case 'kind':
@@ -205,7 +205,7 @@ export function panel(name: string, save: Save, kind: string) {
       page(
         '遊び方',
         `<h4>オーナーとしてペナントを進める</h4>
- <p>横浜スカイブルーズの球団オーナーとして、6球団のリーグで優勝を目指します。今季は全${s.schedule.length}試合、各9回制です。</p>
+ <p>${s.teams.length === 12 ? 'セ・パ12球団から1球団を選び、日本一を目指します。同一リーグの5球団と各25試合、交流戦で別リーグの6球団と各3試合の計143試合。9回で同点なら延長12回まで戦います。</p><h4>ポストシーズン</h4><p>各リーグの上位3球団がクライマックスシリーズに進出。2位と3位が最長3試合を戦い、勝者が1勝のアドバンテージを持つ優勝球団と最長6試合で対戦します。勝数が同じなら上位球団が進出。日本シリーズは先に4勝した球団が日本一です。' : '今季は旧形式の全' + s.schedule.length + '試合です。翌年から2リーグ12球団で戦います。'}</p>
  <p>「1試合進める」で試合を球団に任せます。隣の下向き矢印からまとめて進められます。「日程・結果」と「成績」で戦いぶりを振り返りましょう。</p>
  <h4>球団経営と編成</h4>
  <p>試合前に「選手・編成」で打順と先発を決め、「球団経営」で試合収入を選手の強化やスタンド増設に使えます。全日程を終えたらシーズン総括を確認して翌年へ。残った資金と増設した座席は翌年に引き継ぎます。</p>

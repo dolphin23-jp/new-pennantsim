@@ -70,9 +70,10 @@ export const awards = [
     show: (p: Player) => p.saves + 'S',
   },
 ];
-export function board(s: Season, index: number) {
+export function board(s: Season, index: number, league: number | undefined = s.teams[0].league) {
   const a = awards[index];
   return s.teams
+    .filter((t) => t.league === league)
     .flatMap((t) =>
       (a.arm ? t.pitchers : [...t.batters, ...(t.reserves ?? [])]).flatMap((p) => {
         const val = a.value(p, t.wins + t.losses + t.draws);
@@ -82,21 +83,24 @@ export function board(s: Season, index: number) {
     .sort((a, b) => b.val - a.val);
 }
 export function honors(s: Season) {
-  return awards.flatMap((a, i) => {
-    const players = board(s, i);
-    return players.length
-      ? [
-          a.title +
-            '　' +
-            players
-              .filter((r) => r.val === players[0].val)
-              .map(({ t, p }) => p.name + '（' + t.city + '）')
-              .join('・') +
-            '　' +
-            a.show(players[0].p),
-        ]
-      : [];
-  });
+  return (s.teams.length === 12 ? [0, 1] : [undefined]).flatMap((league) =>
+    awards.flatMap((a, i) => {
+      const players = board(s, i, league);
+      return players.length
+        ? [
+            (league === undefined ? '' : league ? 'パ　' : 'セ　') +
+              a.title +
+              '　' +
+              players
+                .filter((r) => r.val === players[0].val)
+                .map(({ t, p }) => p.name + '（' + t.city + '）')
+                .join('・') +
+              '　' +
+              a.show(players[0].p),
+          ]
+        : [];
+    }),
+  );
 }
 // Keep just one compact line per signed player per year, separate from daily saves.
 export function snapshot(t: Team) {

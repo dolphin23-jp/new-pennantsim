@@ -624,6 +624,8 @@ function skyline(batch: Solids) {
 function score(c: Brush, s: Season) {
   const { away, home } = current(s),
     g = s.game;
+  // Keep the latest nine innings visible when a game goes to extras.
+  const first = Math.max(0, g.lines[0].length - 9);
   c.fillStyle = '#03252a';
   c.fillRect(0, 0, 1280, 300);
   c.strokeStyle = '#1a5254';
@@ -641,12 +643,16 @@ function score(c: Brush, s: Season) {
     c.stroke();
   }
   ink(c, 'TEAM', 106, 51, 40, '#defff5');
-  for (let i = 0; i < 9; i++) ink(c, String(i + 1), 241 + 77 * i, 51, 53, '#defff5');
+  for (let i = 0; i < 9; i++) ink(c, String(first + i + 1), 241 + 77 * i, 51, 53, '#defff5');
   for (let i = 0; i < 3; i++) ink(c, 'RHE'[i], 941 + 71 * i, 51, 48, '#defff5');
   for (const [i, team] of [away, home].entries()) {
     const y = 146 + 100 * i;
-    ink(c, team.city, 102, y - 6, 51, '#fffef3', 146);
-    g.lines[i].forEach((run, index) => ink(c, String(run), 241 + 77 * index, y, 69, '#ffc743', 73));
+    c.fillStyle = team.color;
+    c.fillRect(24, y - 45, 12, 78);
+    ink(c, team.city, 110, y - 6, 51, '#fffef3', 146);
+    g.lines[i]
+      .slice(first)
+      .forEach((run, index) => ink(c, String(run), 241 + 77 * index, y, 69, '#ffc743', 73));
     [g.runs[i], g.hits[i], 0].forEach((n, j) =>
       ink(c, String(n), 941 + 71 * j, y, 65, '#ffe469', 64),
     );
@@ -688,7 +694,7 @@ function signage(scene: T.Group, batch: Solids, display: T.CanvasTexture) {
   flag.fillStyle = '#fff';
   flag.fillRect(0, 0, 120, 80);
   fillCircle(flag, 60, 40, 23, '#e62648');
-  const flags: T.Mesh[] = [];
+  const flags: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>[] = [];
   for (const side of [-1, 0, 1]) {
     const x = 12 * side,
       h = side ? 25.6 : 27.1;
@@ -698,7 +704,6 @@ function signage(scene: T.Group, batch: Solids, display: T.CanvasTexture) {
       new T.PlaneGeometry(3.8, 2.56, 9, 1),
       new T.MeshBasicMaterial({
         side: T.DoubleSide,
-        color: side < 0 ? '#1179f2' : side > 0 ? '#f23842' : '#fff',
         map: side === 0 ? texture(flag) : null,
       }),
     );
@@ -712,7 +717,7 @@ function signage(scene: T.Group, batch: Solids, display: T.CanvasTexture) {
 export class Stadium extends T.Group {
   private scoreboard = brush(1280, 300);
   private screen = texture(this.scoreboard);
-  private flags: T.Mesh[];
+  private flags: ReturnType<typeof signage>;
   private lastKey = '';
   constructor() {
     super();
@@ -726,10 +731,21 @@ export class Stadium extends T.Group {
     this.add(batch.build());
   }
   update(s: Season, t: number) {
-    const key =
-      s.day + '-' + s.game.log.length + '-' + s.game.pitches + '-' + s.game.runs.join('-');
+    const { away, home } = s.schedule[s.day][0];
+    const awayTeam = s.teams[away],
+      homeTeam = s.teams[home];
+    const key = [
+      awayTeam.code,
+      homeTeam.code,
+      s.day,
+      s.game.log.length,
+      s.game.pitches,
+      ...s.game.runs,
+    ].join('-');
     if (key !== this.lastKey) {
       this.lastKey = key;
+      this.flags[0].material.color.set(awayTeam.color);
+      this.flags[2].material.color.set(homeTeam.color);
       score(this.scoreboard, s);
       this.screen.needsUpdate = true;
     }

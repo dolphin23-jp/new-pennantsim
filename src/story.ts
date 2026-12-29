@@ -12,7 +12,8 @@ type Scene = {
 };
 
 export function episodes(s: Season, history: number[], year = 2026): Scene[] {
-  if (year > 2026 && s.schedule.length === 140) return annualLetters(s, history, year);
+  if (s.schedule.length === 143 || (year > 2026 && s.schedule.length === 140))
+    return annualLetters(s, history, year);
   const short = s.schedule.length === 10;
   const firstHits = s.schedule[0][0].duelHits ?? 0;
   const secondHits = s.schedule[5][0].duelHits ?? 0;
@@ -146,11 +147,13 @@ function annualLetters(s: Season, history: number[], year: number): Scene[] {
   const hitters = [...club.batters, ...(club.reserves ?? [])];
   const lead = pick(hitters),
     arm = pick(club.pitchers);
-  const game = s.schedule[15][0],
+  const interleague = s.schedule.findIndex(([fixture]) => fixture.interleague);
+  const guestDay = interleague < 0 ? 15 : interleague;
+  const game = s.schedule[guestDay][0],
     visitor = s.teams[game.away || game.home];
   const guests = pick(visitor.pitchers);
   const cast = [lead, arm, guests, pick(hitters, 1), lead];
-  const days = [0, 7, 15, 70, s.schedule.length - 1];
+  const days = [0, 7, guestDay, 70, s.schedule.length - 1];
   type Pair = [string, string];
   const letter = (i: number, title: string, body: string, a: Pair, b: Pair): Scene => {
     const player = cast[i];
@@ -175,7 +178,7 @@ function annualLetters(s: Season, history: number[], year: number): Scene[] {
           '耳をすませば',
           `背番号${lead.number}の${first}が、小さな録音機をオーナー席に置いた。\n「目を閉じても球場にいる気分になれる放送を作りたいんです。最初の音は何にします？」`,
           ['ゲートが開く音', 'ガラガラッ。続いて、一番乗りの子の軽い足音まで入った。'],
-          ['芝刈り機の音', '低い唸りが遠くなり、かわりに港の汽笛が聞こえた。'],
+          ['芝刈り機の音', '低い唸りが遠くなり、スタンドから拍手が聞こえた。'],
         ),
         letter(
           1,

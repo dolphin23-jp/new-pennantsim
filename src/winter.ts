@@ -18,7 +18,7 @@ import { type Office } from './office';
 import { allPlayers } from './ledger';
 import { bars, ratingChip } from './personnel';
 import { overall, isPitcher } from './academy';
-import { finished } from './pennant';
+import { readyForMarket } from './office';
 
 // Scouting reports show a player's preferred field position.
 const fieldSpots: Record<string, [number, number]> = {
@@ -65,7 +65,7 @@ function finalCheck(m: Market) {
   page(
     copy.year + 1 + '年の開幕へ',
     `<p>${m.round < 3 ? '残ったドラフト指名は球団に任せます。' : ''}${m.fa.length ? '追加のFA契約は行いません。' : ''}以下の編成で開幕すると、今季の日程と個々の試合記録は終了します。</p>
- <h4>横浜の入退団</h4>${changes.map((x) => '<div class="log">' + x.kind + '　' + (x.in ?? '') + (x.out ? '　／　退団 ' + x.out : '') + '</div>').join('') || '<p>変更なし</p>'}
+ <h4>${m.teams[0].city}の入退団</h4>${changes.map((x) => '<div class="log">' + x.kind + '　' + (x.in ?? '') + (x.out ? '　／　退団 ' + x.out : '') + '</div>').join('') || '<p>変更なし</p>'}
  ${receipt(copy)}${button('continue-year', 'この編成で開幕する' + icon('ChevronRight'), 'primary full')}${button('close', '戻る', 'row')}`,
   );
 }
@@ -132,7 +132,7 @@ function offer(m: Market, i: number) {
 function progress(m: Market) {
   const end = m.round === 3 && !m.fa.length;
   const label = end ? '編成完了' : m.round === 3 ? 'FA交渉' : '新人ドラフト　第' + m.round + '巡';
-  return `<section class="winterBanner"><div><small>${m.year} OFFSEASON</small><h2>${label}</h2><p>${end ? '新戦力の加入と来季の予算を確認しましょう。' : m.round === 3 ? 'FA補強は1人まで。契約せずに開幕することもできます。' : '今季の下位球団から順に指名します。横浜は' + (m.order.indexOf(0) + 1) + '番目です。'}</p></div>
+  return `<section class="winterBanner"><div><small>${m.year} OFFSEASON</small><h2>${label}</h2><p>${end ? '新戦力の加入と来季の予算を確認しましょう。' : m.round === 3 ? 'FA補強は1人まで。契約せずに開幕することもできます。' : '今季の下位球団から順に指名します。' + m.teams[0].city + 'は' + (m.order.indexOf(0) + 1) + '番目です。'}</p></div>
  <div class="orderRow">${m.order.map((id, i) => '<span class="' + (id === 0 ? 'onPick' : '') + '"><small>' + (i + 1) + '</small>' + mark(m.teams[id]) + m.teams[id].city + '</span>').join('')}</div></section>`;
 }
 export class Winter {
@@ -184,12 +184,12 @@ export class Winter {
  <p>親会社が年俸のうち最大3億円を負担します。残りの年俸と契約金は球団負担です。</p>
  <div class="winterActs">${m.round < 3 ? button('delegate', '残りの指名を任せる', 'go yellow') + button('passAsk', 'この巡を見送る', 'minor') : ''}
  ${button('reviewWinter', m.round < 3 ? '編成を任せて開幕へ' : '来季の編成を確認する', m.round < 3 ? 'minor' : 'go yellow')}</div></section>
- <section class="paper">${title('Handshake', '横浜の入退団')}${selected.length ? movementRows(m.teams, selected) : '<p>入退団の発表はありません。</p>'}</section>
+ <section class="paper">${title('Handshake', m.teams[0].city + 'の入退団')}${selected.length ? movementRows(m.teams, selected) : '<p>入退団の発表はありません。</p>'}</section>
  <section class="paper">${title('ListOrdered', '他球団の指名・契約')}${upcoming.length ? movementRows(m.teams, upcoming.slice().reverse()) : '<p>他球団の指名前です。</p>'}</section></div></div>`
     );
   }
   handle(cmd: string, a: string, b: string, s: Season, o: Office) {
-    if (!finished(s)) return false;
+    if (!readyForMarket(o, s)) return false;
     if (cmd === 'reviewWinter') {
       o.plan ??= openMarket(s, o.year, o.funds);
       finalCheck(o.plan);

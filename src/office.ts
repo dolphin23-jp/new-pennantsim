@@ -1,3 +1,5 @@
+import { startPostseason, type Postseason, type Series } from './postseason';
+import { newLeague, interleagueTable } from './pennant';
 import { openMarket, applyMarket, finances, type Market } from './market';
 import { snapshot, honors, batterAverage, pitcherEra } from './ledger';
 // All financial figures are in 万円. The owner ledger is separate from
@@ -21,6 +23,9 @@ export type YearBook = {
   awards?: string[];
   moves?: Market['moves'];
   winter?: ReturnType<typeof finances>;
+  champion?: number;
+  playoff?: Series[];
+  exchange?: number;
   star: string;
   ace: string;
 };
@@ -32,7 +37,7 @@ export const tickets = [
 export const sponsors = [
   { name: '地元商店街', unit: '人', goal: 1600000, amount: 4800, desc: '主催試合の観客動員' },
   { name: 'スポーツ用品会社', unit: '本', goal: 140, amount: 6500, desc: 'チーム本塁打' },
-  { name: '横浜の放送局', unit: '勝', goal: 76, amount: 8500, desc: 'レギュラーシーズン勝利数' },
+  { name: '地元放送局', unit: '勝', goal: 76, amount: 8500, desc: 'レギュラーシーズン勝利数' },
 ];
 export function progress(o: Office, t: Team, i: number) {
   return [
@@ -46,7 +51,7 @@ export function chooseSponsor(o: Office, s: Season, i: number) {
     o.partner !== undefined ||
     started(s) ||
     s.day >= 10 ||
-    s.schedule.length !== 140 ||
+    s.schedule.length < 140 ||
     !sponsors[i]
   )
     return false;
@@ -66,6 +71,7 @@ export function estimate(o: Office, t: Team, weekend: boolean, price = o.ticket 
   return { spectators, income: 65 + Math.round((spectators * tickets[price].price) / 10000) };
 }
 export interface Office {
+  post?: Postseason;
   plan?: Market;
   partner?: number;
   ticket?: number;
@@ -133,6 +139,7 @@ export function account(o: Office, s: Season, report: GameReport) {
   o.lastReceipt = income;
   o.accounted = report.day + 1;
   if (finished(s)) {
+    if (s.schedule.length === 143) o.post ??= startPostseason(s, o.year);
     o.bonus = grant(report.rank);
     o.funds += o.bonus;
     if (o.partner !== undefined) {
@@ -143,9 +150,10 @@ export function account(o: Office, s: Season, report: GameReport) {
   }
 }
 export function completeGame(o: Office, s: Season) {
-  if (!s.game.over) return;
+  if (s.postseason || !s.game.over) return;
   const report = recordGame(s);
   if (report) account(o, s, report);
+  if (finished(s) && s.schedule.length === 143) o.post ??= startPostseason(s, o.year);
 }
 export function skip(o: Office, s: Season, count: number) {
   if (!Number.isInteger(count) || count < 1 || finished(s)) return [];
@@ -162,8 +170,23 @@ export function leaders(t: Team) {
     ace: t.pitchers.slice().sort((a, b) => b.k - a.k || b.outs - a.outs)[0],
   };
 }
+export function readyForMarket(o: Office, s: Season) {
+  return (
+    !s.postseason && finished(s) && (s.schedule.length !== 143 || o.post?.champion !== undefined)
+  );
+}
+// Expand only at a year boundary. The old clubs keep their IDs so every
+// archived season, draft move and career remains attached to the right club.
+export function expandLeague(next: Season, year: number) {
+  if (next.teams.length === 12) return next;
+  const full = newLeague(0, year, next.seed);
+  next.teams.forEach((team, i) => {
+    full.teams[i] = { ...team, clubId: i, league: full.teams[i].league };
+  });
+  return full;
+}
 export function offseason(o: Office, s: Season) {
-  if (!finished(s)) return s;
+  if (!readyForMarket(o, s)) return s;
   completeGame(o, s);
   const { star, ace } = leaders(s.teams[0]);
   const plan = o.plan ?? openMarket(s, o.year, o.funds);
@@ -171,6 +194,9 @@ export function offseason(o: Office, s: Season) {
   const cost = applyMarket(plan, fresh);
   const funds = o.funds - cost;
   const book: YearBook = {
+    champion: o.post?.champion,
+    playoff: o.post?.series,
+    exchange: o.post ? interleagueTable(s)[0].id : undefined,
     roster: s.teams[0].reserves ? snapshot(s.teams[0]) : [],
     awards: honors(s),
     winter: finances(plan),
@@ -186,6 +212,7 @@ export function offseason(o: Office, s: Season) {
   const prev = o.levels.seats;
   const books = [book, ...o.books];
   delete o.plan;
+  delete o.post;
   delete o.partner;
   delete o.reward;
   delete o.ticket;

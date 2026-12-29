@@ -39,6 +39,9 @@ export interface Player {
 }
 
 export interface Team {
+  /** Immutable identity separate from per-save index (the owner is always index zero). */
+  clubId?: number;
+  league?: 0 | 1;
   id: number;
   name: string;
   city: string;
@@ -57,6 +60,8 @@ export interface Team {
 export type Score = [number, number];
 
 export interface Fixture {
+  interleague?: boolean;
+  round?: string;
   away: number;
   home: number;
   date: string;
@@ -116,6 +121,8 @@ export interface Game {
 }
 
 export interface Season {
+  postseason?: boolean;
+  noDraw?: boolean;
   teams: Team[];
   day: number;
   seed: number;
@@ -194,7 +201,7 @@ function makeSchedule(): Fixture[][] {
   });
 }
 
-function makeGame(): Game {
+export function makeGame(): Game {
   return {
     inning: 1,
     top: true,
@@ -333,7 +340,8 @@ export function standings(s: Season): Team[] {
       (a, b) =>
         winningPercentage(b) - winningPercentage(a) ||
         b.wins - a.wins ||
-        margin[b.id] - margin[a.id],
+        margin[b.id] - margin[a.id] ||
+        (a.clubId ?? a.id) - (b.clubId ?? b.id),
     );
 }
 
@@ -618,7 +626,7 @@ function prepareStaff(s: Season, f: Fixture) {
   const g = s.game;
   if (
     g.staff ||
-    s.schedule.length < 140 ||
+    (!s.postseason && s.schedule.length < 140) ||
     [f.away, f.home].some((id) => s.teams[id].pitchers.length < 9)
   )
     return;
@@ -807,12 +815,12 @@ function record(
     }
   }
   // Keep the original ten-game growth pace over a full pennant.
-  const growth = Math.ceil(s.schedule.length / 10);
+  const growth = s.postseason ? Infinity : Math.min(14, Math.ceil(s.schedule.length / 10));
 
   // A live play already moved the runners. Never roll CPU advancement again.
   if (outcome) g.bases = [...outcome.bases];
   let runs = outcome?.runs ?? advance(s, code, play);
-  if (code !== 'HR' && !g.top && g.inning === 9) {
+  if (code !== 'HR' && !g.top && g.inning >= 9) {
     // A non-homer walk-off ends when the winning run crosses.
     runs = Math.min(runs, g.runs[0] - g.runs[1] + 1);
   }
@@ -850,7 +858,7 @@ function record(
 // Stealing can end a half-inning without completing a plate appearance.
 function completeHalf(s: Season, fixture: Fixture) {
   const g = s.game;
-  const walkoff = !g.top && g.inning === 9 && g.runs[1] > g.runs[0];
+  const walkoff = !g.top && g.inning >= 9 && g.runs[1] > g.runs[0];
   const halfOver = g.outs === 3 || walkoff;
   if (halfOver) {
     const pen = bullpen(g, s.teams[g.top ? fixture.home : fixture.away]);
@@ -858,7 +866,9 @@ function completeHalf(s: Season, fixture: Fixture) {
     g.balls = g.strikes = g.repeatCount = 0;
     g.lastKind = null;
   }
-  if (walkoff || (g.outs === 3 && g.inning === 9 && (!g.top || g.runs[1] > g.runs[0]))) {
+  const drawLimit = s.noDraw ? Infinity : s.postseason || s.schedule.length === 143 ? 12 : 9;
+  const decided = g.top ? g.runs[1] > g.runs[0] : g.runs[0] !== g.runs[1] || g.inning >= drawLimit;
+  if (walkoff || (g.outs === 3 && g.inning >= 9 && decided)) {
     settle(s, fixture);
   } else if (halfOver) {
     if (!g.top) g.inning++;
@@ -921,7 +931,7 @@ function simulate(
   return result;
 }
 
-// A match and the two out-of-town results are committed on the same action.
+// A match and all other results are committed on the same action.
 // CPU fixtures share club records, never the user's live count or training bonuses.
 function playUser(s: Season, mode: AutoMode, delivery?: Delivery, tactic?: Tactic) {
   const [fixture, ...others] = s.schedule[s.day];

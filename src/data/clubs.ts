@@ -169,7 +169,145 @@ const clubs: Club[] = [
       ['瀬川 潤', 26, 146, 81],
     ],
   },
+  {
+    city: '神戸',
+    nickname: 'アンカーズ',
+    code: 'ANC',
+    color: '#1764A7',
+    batters: [
+      '須磨 晃平',
+      '秋山 暖',
+      '中西 琢磨',
+      '堂島 和也',
+      '海老原 淳平',
+      '西沢 剛志',
+      '辰巳 昇',
+      '湊 徹',
+      '築山 航太',
+    ],
+    pitchers: [
+      ['明石 健吾', 18, 151, 84],
+      ['小田 悠真', 16, 154, 74],
+      ['寺本 司', 28, 147, 79],
+    ],
+  },
+  {
+    city: '広島',
+    nickname: 'クリムゾンズ',
+    code: 'CRF',
+    color: '#BB204B',
+    batters: [
+      '木場 隆二',
+      '川崎 裕矢',
+      '赤松 譲',
+      '大林 虎太郎',
+      '中山 和弥',
+      '向井 隼斗',
+      '八木 篤',
+      '安芸 智',
+      '世良 哲平',
+    ],
+    pitchers: [
+      ['尾崎 直希', 11, 157, 72],
+      ['金田 勇樹', 20, 150, 81],
+      ['立石 弦', 29, 144, 85],
+    ],
+  },
+  {
+    city: '京都',
+    nickname: 'ミヤビ',
+    code: 'MYB',
+    color: '#AD518D',
+    batters: [
+      '鷹野 蓮斗',
+      '八坂 敬',
+      '三条 彰人',
+      '桐山 洋介',
+      '今出 龍馬',
+      '古沢 奏太',
+      '天城 翔',
+      '森本 雅人',
+      '丹羽 優樹',
+    ],
+    pitchers: [
+      ['北山 周', 17, 148, 91],
+      ['鴨川 翔太', 14, 154, 72],
+      ['高宮 順', 22, 151, 72],
+    ],
+  },
+  {
+    city: '仙台',
+    nickname: 'グリフィンズ',
+    code: 'GRF',
+    color: '#17854B',
+    batters: [
+      '泉 悠人',
+      '庄司 匠',
+      '三沢 陽向',
+      '大熊 祐輔',
+      '畠山 健人',
+      '桜庭 優',
+      '青葉 康平',
+      '小野寺 公',
+      '藤村 拓',
+    ],
+    pitchers: [
+      ['平泉 快', 18, 154, 82],
+      ['鳴海 聡太', 19, 146, 83],
+      ['白川 葵', 31, 153, 68],
+    ],
+  },
+  {
+    city: '千葉',
+    nickname: 'ウェイブス',
+    code: 'WAV',
+    color: '#0089AA',
+    batters: [
+      '潮見 翔',
+      '石崎 慎',
+      '黒川 圭吾',
+      '海野 浩太郎',
+      '高島 誠司',
+      '宮坂 健',
+      '小森 正人',
+      '佐倉 裕太',
+      '坂本 翔平',
+    ],
+    pitchers: [
+      ['成田 海里', 16, 152, 80],
+      ['高梨 隼人', 13, 143, 92],
+      ['片瀬 大樹', 24, 155, 71],
+    ],
+  },
+  {
+    city: '埼玉',
+    nickname: 'レイダーズ',
+    code: 'RDS',
+    color: '#3E52AB',
+    batters: [
+      '武蔵 走',
+      '内山 蓮',
+      '秋津 英雄',
+      '黒田 獅朗',
+      '荒川 修平',
+      '平井 智紀',
+      '飯島 将吾',
+      '岩槻 透',
+      '相沢 涼太',
+    ],
+    pitchers: [
+      ['風間 玲央', 11, 156, 76],
+      ['朝霞 希', 21, 149, 79],
+      ['小松 宏樹', 30, 152, 72],
+    ],
+  },
 ];
+
+// Uniform and portrait art are always indexed by clubId, regardless of ownership.
+export const clubBranding = clubs.map(({ code, color }) => ({ code, color }));
+
+// Saves from the original six-club league use their live index for both purposes.
+export const uniformId = (team: Team) => team.clubId ?? team.id;
 
 const player = (name: string, number: number, position: string): Player => ({
   name,
@@ -190,8 +328,8 @@ const player = (name: string, number: number, position: string): Player => ({
   pitches: 0,
 });
 
-export function makeTeams(): Team[] {
-  return clubs.map(({ city, nickname, code, color, batters, pitchers }, id) => ({
+function createClub({ city, nickname, code, color, batters, pitchers }: Club, id: number): Team {
+  return {
     id,
     city,
     name: city + nickname,
@@ -218,5 +356,26 @@ export function makeTeams(): Team[] {
       velocity,
       control,
     })),
+  };
+}
+
+/** Six original clubs, in the order expected by existing saves. */
+export function makeTeams(): Team[] {
+  return clubs.slice(0, 6).map(createClub);
+}
+
+/** All roster attributes are computed before moving the owner to slot zero. */
+export function makeLeagueTeams(owner = 0): Team[] {
+  if (!Number.isInteger(owner) || owner < 0 || owner >= clubs.length) {
+    throw new RangeError('球団番号が正しくありません');
+  }
+  const teams = clubs.map(createClub);
+  const [chosen] = teams.splice(owner, 1);
+  teams.unshift(chosen);
+  return teams.map((team, id) => ({
+    ...team,
+    id,
+    clubId: team.id,
+    league: [0, 1, 4, 6, 7, 8].includes(team.id) ? 0 : 1,
   }));
 }

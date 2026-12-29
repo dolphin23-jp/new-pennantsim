@@ -1,9 +1,11 @@
 import { prepareClubs, conditionDay, grow } from './academy';
+import { makeLeagueTeams } from './data/clubs';
+import { leagueSchedule, leagueTable } from './league';
+export { leagueTable, interleagueTable } from './league';
 import {
   auto,
   createSeason,
   nextGame,
-  standings,
   type Fixture,
   type Game,
   type Score,
@@ -70,6 +72,15 @@ function schedule(year: number): Fixture[][] {
   return days;
 }
 
+export function newLeague(owner = 0, year = 2026, seed?: number): Season {
+  const s = createSeason(seed);
+  s.teams = makeLeagueTeams(owner);
+  s.schedule = leagueSchedule(s.teams, year);
+  prepareClubs(s, year);
+  return s;
+}
+
+/** Retained for existing six-club saves. */
 export function newPennant(year = 2026, seed?: number): Season {
   const s = createSeason(seed);
   s.schedule = schedule(year);
@@ -102,25 +113,29 @@ export function yearResults(s: Season): YearResult[] {
       runsAllowed[home] += runs[0];
     }
   }
-  return standings(s).map(({ id, wins, losses, draws }, i) => ({
-    team: id,
-    rank: i + 1,
-    wins,
-    losses,
-    draws,
-    runsScored: runsScored[id],
-    runsAllowed: runsAllowed[id],
-  }));
+  const tables =
+    s.teams[0].league === undefined ? [leagueTable(s)] : [leagueTable(s, 0), leagueTable(s, 1)];
+  return tables.flatMap((table) =>
+    table.map(({ id, wins, losses, draws }, i) => ({
+      team: id,
+      rank: i + 1,
+      wins,
+      losses,
+      draws,
+      runsScored: runsScored[id],
+      runsAllowed: runsAllowed[id],
+    })),
+  );
 }
 
 function ownerRank(s: Season) {
-  return standings(s).findIndex((t) => t.id === 0) + 1;
+  return leagueTable(s).findIndex((t) => t.id === 0) + 1;
 }
 
 // Older saves contain final scores but no recorded rank. Rewind the
 // standings by one game day for the first new report on such a save.
 function previousRank(s: Season) {
-  if (s.day === 0) return 1;
+  if (s.day === 0 && s.teams[0].league === undefined) return 1;
   const last = reportAt(s, s.day - 1);
   if (last) return last.rank;
   const teams = s.teams.map((team) => ({ ...team }));
@@ -132,7 +147,7 @@ function previousRank(s: Season) {
   return ownerRank({ ...s, teams, schedule: s.schedule.slice(0, s.day) });
 }
 
-/** Capture once, after all three games are settled and before nextGame. */
+/** Capture once, after all games are settled and before nextGame. */
 export function recordGame(s: Season): GameReport | undefined {
   const f: OwnerFixture = s.schedule[s.day][0];
   if (!s.game.over || !f.runs || f.report) return;
@@ -185,7 +200,8 @@ export function advanceThrough(s: Season, day: number, afterGame?: AfterGame) {
 /** New schedule and cleared records. The winter market can replace the projected roster. */
 export function nextYear(s: Season, year: number): Season {
   if (!finished(s)) return s;
-  const next = newPennant(year, s.seed);
+  const owner = s.teams[0].clubId;
+  const next = owner === undefined ? newPennant(year, s.seed) : newLeague(owner, year, s.seed);
   const old = structuredClone(s.teams);
   if (!old[0].reserves) prepareClubs({ ...next, teams: old }, year - 1);
   for (const team of next.teams) {
